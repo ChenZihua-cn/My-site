@@ -1,5 +1,6 @@
 ---
 import BlackHole from '../components/home/BlackHole.astro';
+import CatIcon from '../components/ui/CatIcon.astro';
 // 这一页是完全自包含的：样式全部内联，不引 global.css（省掉约 52KB 且一个
 // Tailwind 工具类都没用到的阻塞 CSS）。新增样式请直接写在本文件的 <style> 里。
 ---
@@ -60,7 +61,8 @@ import BlackHole from '../components/home/BlackHole.astro';
     .space-cat {
       position: fixed;
       z-index: 20;
-      font-size: 2.2rem;
+      width: 2.7rem;
+      height: 2.7rem;
       animation: float-cat 7s ease-in-out infinite;
       filter: drop-shadow(0 0 14px oklch(65% 0.18 var(--hue) / 0.55));
       top: 12%;
@@ -68,10 +70,15 @@ import BlackHole from '../components/home/BlackHole.astro';
       opacity: 0.85;
       background: none;
       border: 0;
-      padding: 0.25rem;
-      line-height: 1;
+      padding: 0;
       cursor: pointer;
       transition: opacity 0.25s, filter 0.25s;
+    }
+    /* svg 由 CatIcon 组件渲染，页面作用域样式进不到子组件里，故用 :global */
+    .space-cat :global(svg) {
+      display: block;
+      width: 100%;
+      height: 100%;
     }
     /* hover 用 filter 而不是 transform：float-cat 动画会覆盖 transform */
     .space-cat:hover {
@@ -181,7 +188,7 @@ import BlackHole from '../components/home/BlackHole.astro';
     }
 
     @media (max-width: 480px) {
-      .space-cat { font-size: 1.5rem; top: 9%; right: 6%; }
+      .space-cat { width: 2rem; height: 2rem; top: 9%; right: 6%; }
       .site-name { font-size: 1.3rem; }
       .redirect-line { font-size: 0.75rem; }
     }
@@ -192,7 +199,7 @@ import BlackHole from '../components/home/BlackHole.astro';
   <!-- Schwarzschild raytraced black hole (WebGL2 fullscreen shader) -->
   <BlackHole />
 
-  <button type="button" class="space-cat" id="enter-site">🐱</button>
+  <button type="button" class="space-cat" id="enter-site"><CatIcon /></button>
 
   <div class="overlay">
     <div class="site-name">Cyan's Blog</div>

@@ -1,6 +1,8 @@
 ---
 import '../styles/global.css';
 import { SITE } from '../consts';
+import zhTranslations from '../i18n/zh.json';
+import enTranslations from '../i18n/en.json';
 
 export interface Props {
   title: string;
@@ -26,6 +28,8 @@ const {
   alternateLocales = ['zh', 'en'],
   jsonLd,
 } = Astro.props;
+
+const t = lang === 'zh' ? zhTranslations : enTranslations;
 
 // 页面没显式传描述时，默认描述也要跟随语言，否则中文页会拿到英文 meta description
 const description = descriptionProp ?? (lang === 'zh' ? SITE.descriptionZh : SITE.description);
@@ -93,6 +97,20 @@ const alternates = localeMatch && availableLocales.length > 1
         if (theme === 'dark') {
           document.documentElement.setAttribute('data-theme', 'dark');
         }
+      })();
+    </script>
+
+    <!-- 标签页切走时把标题换成一句皮一下的话，切回来还原 -->
+    <script define:vars={{ awayTitles: t.tab.away }}>
+      (function () {
+        const original = document.title;
+        document.addEventListener('visibilitychange', function () {
+          if (document.hidden) {
+            document.title = awayTitles[Math.floor(Math.random() * awayTitles.length)];
+          } else {
+            document.title = original;
+          }
+        });
       })();
     </script>
 

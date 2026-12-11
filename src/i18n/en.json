@@ -51,13 +51,28 @@
     "rights": "All rights reserved",
     "contact": "Contact",
     "quickLinks": "Quick Links",
-    "status": "All systems operational"
+    "quotes": [
+      "So long as men can breathe or eyes can see, / So long lives this, and this gives life to thee. — Shakespeare, Sonnet 18",
+      "Not marble, nor the gilded monuments / Of princes, shall outlive this powerful rhyme. — Shakespeare, Sonnet 55",
+      "Let me not to the marriage of true minds / Admit impediments. — Shakespeare, Sonnet 116",
+      "For thy sweet love remembered such wealth brings / That then I scorn to change my state with kings. — Shakespeare, Sonnet 29",
+      "But if the while I think on thee, dear friend, / All losses are restor'd and sorrows end. — Shakespeare, Sonnet 30",
+      "They also serve who only stand and wait. — Milton, On His Blindness"
+    ]
   },
   "theme": {
     "toggle": "Toggle theme"
   },
+  "tab": {
+    "away": [
+      "Meow? Where did you go~",
+      "Come back, meow~",
+      "Don't leave, meow~",
+      "The posts are waiting, meow~"
+    ]
+  },
   "catNiang": {
-    "greeting": "Welcome to my blog meow~ 🐱",
+    "greeting": "Welcome to my blog meow~",
     "cta": "Check out my posts meow~",
     "secondaryCta": "About me meow~",
     "footer": "Come play again meow~"

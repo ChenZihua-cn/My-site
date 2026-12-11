@@ -58,7 +58,7 @@ const t = isZh ? zhTranslations : enTranslations;
         <h3 class="text-sm font-semibold uppercase tracking-wider text-foreground mb-4">
           {t.footer.quickLinks}
         </h3>
-        <ul class="space-y-3">
+        <ul class="grid grid-cols-2 gap-x-4 gap-y-3 xl:grid-cols-4">
           {NAV_LINKS.map(({ key, path }) => (
             <li>
               <a href={localePath(lang, path)} class="text-sm text-muted-foreground hover:text-primary transition-colors">
@@ -93,10 +93,27 @@ const t = isZh ? zhTranslations : enTranslations;
       <p class="text-sm text-muted-foreground">
         © {new Date().getFullYear()} {isZh ? SITE.nameZh : SITE.name}. {t.footer.rights}.
       </p>
-      <div class="flex items-center gap-2">
-        <span class="flex h-2 w-2 rounded-full bg-green-500 animate-pulse"></span>
-        <span class="text-xs text-muted-foreground">{t.footer.status}</span>
-      </div>
+      <p
+        class="text-sm text-muted-foreground text-center sm:text-right"
+        data-footer-quote
+        data-quotes={JSON.stringify(t.footer.quotes)}
+      >
+        {t.footer.quotes[0]}
+      </p>
     </div>
   </div>
 </footer>
+
+<script>
+  // 每次访问随机挑一句，整个会话内保持不变（存在 sessionStorage）
+  const quoteEl = document.querySelector<HTMLElement>('[data-footer-quote]');
+  if (quoteEl?.dataset.quotes) {
+    const quotes: string[] = JSON.parse(quoteEl.dataset.quotes);
+    let index = Number.parseInt(sessionStorage.getItem('footer-quote') ?? '', 10);
+    if (!(index >= 0 && index < quotes.length)) {
+      index = Math.floor(Math.random() * quotes.length);
+      sessionStorage.setItem('footer-quote', String(index));
+    }
+    quoteEl.textContent = quotes[index];
+  }
+</script>
