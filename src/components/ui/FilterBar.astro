@@ -1,0 +1,56 @@
+---
+export interface Props {
+  /** 筛选项，「全部」按钮由组件自己补 */
+  options: string[];
+  allLabel: string;
+  /** 被筛选项的 CSS 选择器；对应元素用 data-filter-values 声明自己属于哪些项 */
+  itemSelector: string;
+}
+
+const { options, allLabel, itemSelector } = Astro.props;
+---
+
+<div class="mb-8 flex flex-wrap gap-2 justify-center" data-filter-items={itemSelector}>
+  <button
+    class="rounded-full px-4 py-2 text-sm font-medium bg-primary text-primary-foreground"
+    data-filter-value="all"
+  >
+    {allLabel}
+  </button>
+  {options.map((option) => (
+    <button
+      class="rounded-full px-4 py-2 text-sm font-medium border border-input hover:bg-accent"
+      data-filter-value={option}
+    >
+      {option}
+    </button>
+  ))}
+</div>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-filter-items]');
+  const selector = root?.dataset.filterItems;
+
+  if (root && selector) {
+    const buttons = root.querySelectorAll<HTMLElement>('[data-filter-value]');
+    const items = document.querySelectorAll<HTMLElement>(selector);
+
+    buttons.forEach((button) => {
+      button.addEventListener('click', () => {
+        const value = button.dataset.filterValue ?? '';
+
+        buttons.forEach((other) => {
+          other.classList.remove('bg-primary', 'text-primary-foreground');
+          other.classList.add('border', 'border-input');
+        });
+        button.classList.add('bg-primary', 'text-primary-foreground');
+        button.classList.remove('border', 'border-input');
+
+        items.forEach((item) => {
+          const values = item.dataset.filterValues?.split(',') ?? [];
+          item.style.display = value === 'all' || values.includes(value) ? 'block' : 'none';
+        });
+      });
+    });
+  }
+</script>

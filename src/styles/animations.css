@@ -22,11 +22,7 @@
   50%      { opacity: 0.8; }
 }
 
-/* Utility Classes */
-.animate-fade-in-up  { animation: fade-in-up 0.6s ease-out forwards; }
-.animate-slide-down  { animation: slide-down 0.3s ease-out forwards; }
-.animate-float       { animation: float 6s ease-in-out infinite; }
-.animate-pulse-glow  { animation: pulse-glow 4s ease-in-out infinite; }
+/* animate-* 工具类由 global.css 的 @theme --animate-* 生成，这里只放 keyframes */
 
 /* Staggered children */
 .stagger-children > *:nth-child(1) { animation-delay: 0.05s; }

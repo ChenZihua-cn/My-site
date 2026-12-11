@@ -4,6 +4,7 @@ import Layout from '../../../layouts/Layout.astro';
 import Navbar from '../../../components/layout/Navbar.astro';
 import Footer from '../../../components/layout/Footer.astro';
 import PostCard from '../../../components/blog/PostCard.astro';
+import FilterBar from '../../../components/ui/FilterBar.astro';
 import { SITE } from '../../../consts';
 import translations from '../../../i18n/en.json';
 import { localePath } from '../../../utils/i18n';
@@ -33,21 +34,12 @@ const t = translations;
     <section class="py-16">
       <div class="container mx-auto px-4 sm:px-6 lg:px-8">
         {allTags.length > 0 && (
-          <div class="mb-8 flex flex-wrap gap-2 justify-center">
-            <button class="tag-btn active rounded-full px-4 py-2 text-sm font-medium bg-primary text-primary-foreground" data-tag="all">
-              {t.products.all}
-            </button>
-            {allTags.map((tag) => (
-              <button class="tag-btn rounded-full px-4 py-2 text-sm font-medium border border-input hover:bg-accent" data-tag={tag}>
-                {tag}
-              </button>
-            ))}
-          </div>
+          <FilterBar options={allTags} allLabel={t.products.all} itemSelector=".post-item" />
         )}
 
         <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" id="posts-grid">
           {sortedPosts.map((post) => (
-            <div class="post-item" data-tags={post.data.tags.join(',')}>
+            <div class="post-item" data-filter-values={post.data.tags.join(',')}>
               <PostCard
                 lang="en"
                 title={post.data.title}
@@ -65,31 +57,4 @@ const t = translations;
   </main>
 
   <Footer lang="en" />
-
-  <script>
-    const buttons = document.querySelectorAll('.tag-btn');
-    const items = document.querySelectorAll('.post-item');
-
-    buttons.forEach(btn => {
-      btn.addEventListener('click', () => {
-        const tag = btn.dataset.tag;
-
-        buttons.forEach(b => {
-          b.classList.remove('bg-primary', 'text-primary-foreground');
-          b.classList.add('border', 'border-input');
-        });
-        btn.classList.add('bg-primary', 'text-primary-foreground');
-        btn.classList.remove('border', 'border-input');
-
-        items.forEach(item => {
-          const tags = item.dataset.tags?.split(',') || [];
-          if (tag === 'all' || tags.includes(tag)) {
-            item.style.display = 'block';
-          } else {
-            item.style.display = 'none';
-          }
-        });
-      });
-    });
-  </script>
 </Layout>

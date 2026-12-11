@@ -45,7 +45,11 @@
     "title": "关于我",
     "description": "关于 Cyan：技术学习、项目实践与生活思考的记录。",
     "aboutSite": "关于本站",
-    "contact": "联系方式"
+    "contact": "联系方式",
+    "intro": "欢迎来到 {name}！这是我的个人博客，记录技术学习、项目实践与生活中的思考。",
+    "aboutSiteBody": "这个博客使用 Astro 7 + Tailwind CSS 构建，支持中英文双语切换和亮暗主题。在这里我会分享技术文章、项目总结和生活随笔。",
+    "emailLabel": "邮箱",
+    "githubLabel": "GitHub"
   },
   "footer": {
     "rights": "保留所有权利",
@@ -72,9 +76,7 @@
     ]
   },
   "catNiang": {
-    "greeting": "欢迎来到人家的博客喵~",
     "cta": "来看看文章喵~",
-    "secondaryCta": "了解人家喵~",
-    "footer": "要常来玩哦喵~"
+    "secondaryCta": "了解人家喵~"
   }
 }

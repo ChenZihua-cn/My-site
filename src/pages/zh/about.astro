@@ -18,19 +18,18 @@ const t = translations;
 
         <div class="prose prose-slate max-w-none">
           <p class="text-lg text-muted-foreground">
-            欢迎来到 {SITE.nameZh}！这是我的个人博客，记录技术学习、项目实践与生活中的思考。
+            {t.about.intro.replace('{name}', SITE.nameZh)}
           </p>
 
           <h2 class="text-2xl font-semibold mt-8 mb-4">{t.about.aboutSite}</h2>
           <p class="text-muted-foreground">
-            这个博客使用 Astro 7 + Tailwind CSS 构建，支持中英文双语切换和亮暗主题。
-            在这里我会分享技术文章、项目总结和生活随笔。
+            {t.about.aboutSiteBody}
           </p>
 
           <h2 class="text-2xl font-semibold mt-8 mb-4">{t.about.contact}</h2>
           <ul class="space-y-2 text-muted-foreground">
-            <li>邮箱: {SITE.email}</li>
-            <li>GitHub: <a href={SITE.github} class="text-primary">{SITE.github}</a></li>
+            <li>{t.about.emailLabel}: {SITE.email}</li>
+            <li>{t.about.githubLabel}: <a href={SITE.github} class="text-primary">{SITE.github}</a></li>
           </ul>
         </div>
       </div>

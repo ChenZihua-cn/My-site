@@ -45,7 +45,11 @@
     "title": "About Me",
     "description": "About Cyan: notes on tech learning, project practice and everyday life.",
     "aboutSite": "About This Site",
-    "contact": "Contact"
+    "contact": "Contact",
+    "intro": "Welcome to {name}! This is my personal blog for recording tech learning, project practice, and life reflections.",
+    "aboutSiteBody": "This blog is built with Astro 7 + Tailwind CSS, featuring bilingual support (Chinese/English) and light/dark theme switching. Here I share tech articles, project logs, and life notes.",
+    "emailLabel": "Email",
+    "githubLabel": "GitHub"
   },
   "footer": {
     "rights": "All rights reserved",
@@ -72,9 +76,7 @@
     ]
   },
   "catNiang": {
-    "greeting": "Welcome to my blog meow~",
     "cta": "Check out my posts meow~",
-    "secondaryCta": "About me meow~",
-    "footer": "Come play again meow~"
+    "secondaryCta": "About me meow~"
   }
 }
