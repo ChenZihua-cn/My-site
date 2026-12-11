@@ -35,7 +35,8 @@
     "title": "Blog",
     "subtitle": "Tech articles, project logs, and life notes",
     "readTime": "min read",
-    "backToBlog": "Back to Blog"
+    "backToBlog": "Back to Blog",
+    "all": "All"
   },
   "toc": {
     "label": "Table of Contents",

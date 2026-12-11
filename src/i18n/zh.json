@@ -35,7 +35,8 @@
     "title": "博客",
     "subtitle": "技术文章、项目总结与生活随笔",
     "readTime": "分钟阅读",
-    "backToBlog": "返回博客列表"
+    "backToBlog": "返回博客列表",
+    "all": "全部"
   },
   "toc": {
     "label": "目录",
