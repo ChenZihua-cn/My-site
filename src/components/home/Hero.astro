@@ -15,15 +15,19 @@ export interface Props {
 const { lang, title, subtitle, catNiang } = Astro.props;
 ---
 
-<section class="relative min-h-[80vh] flex items-center overflow-hidden">
+<section class="relative min-h-[80vh] flex items-center overflow-hidden" data-hero>
   <!-- Background Effects -->
   <div class="absolute inset-0 bg-gradient-hero">
     <div class="absolute inset-0 bg-gradient-mesh"></div>
   </div>
 
+  <!-- Pointer Spotlight -->
+  <div class="hero-spotlight" aria-hidden="true"></div>
+  <canvas class="hero-dots" aria-hidden="true"></canvas>
+
   <!-- Decorative Blobs -->
-  <div class="absolute top-20 left-10 w-72 h-72 bg-primary/20 rounded-full blur-3xl animate-pulse-glow"></div>
-  <div class="absolute bottom-20 right-10 w-96 h-96 bg-accent/30 rounded-full blur-3xl animate-pulse-glow" style="animation-delay: 2s;"></div>
+  <div class="hero-blob absolute top-20 left-10 w-72 h-72 bg-primary/20 rounded-full blur-3xl animate-pulse-glow"></div>
+  <div class="hero-blob hero-blob-far absolute bottom-20 right-10 w-96 h-96 bg-accent/30 rounded-full blur-3xl animate-pulse-glow" style="animation-delay: 2s;"></div>
 
   <!-- Hero Content -->
   <div class="relative z-10 container mx-auto px-4 sm:px-6 lg:px-8">
@@ -33,7 +37,7 @@ const { lang, title, subtitle, catNiang } = Astro.props;
         <CatIcon class="h-16 w-16" />
       </div>
 
-      <h1 class="mb-6 text-4xl font-bold tracking-tight text-foreground sm:text-5xl lg:text-6xl xl:text-7xl animate-fade-in-up">
+      <h1 class="mb-6 text-4xl font-bold tracking-tight text-foreground sm:text-5xl lg:text-6xl xl:text-7xl animate-fade-in-up" data-hero-title>
         {title}
       </h1>
 
@@ -42,26 +46,367 @@ const { lang, title, subtitle, catNiang } = Astro.props;
       </p>
 
       <!-- CTA Buttons -->
-      <div class="flex flex-col sm:flex-row gap-4 justify-center animate-fade-in-up" style="animation-delay: 0.3s;">
-        <a
-          href={localePath(lang, '/blog')}
-          class="inline-flex items-center justify-center gap-2 rounded-full btn-primary-gradient px-8 py-4 text-base font-semibold text-white shadow-lg shadow-primary/25"
-        >
-          <CatIcon class="h-5 w-5" />
-          {catNiang.cta}
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M5 12h14"/>
-            <path d="m12 5 7 7-7 7"/>
-          </svg>
-        </a>
-        <a
-          href={localePath(lang, '/about')}
-          class="inline-flex items-center justify-center gap-2 rounded-full border bg-background/50 backdrop-blur px-8 py-4 text-base font-semibold text-foreground transition-colors hover:bg-muted"
-        >
-          <CatIcon class="h-5 w-5" />
-          {catNiang.secondaryCta}
-        </a>
+      <div class="flex flex-col sm:flex-row gap-4 justify-center items-center animate-fade-in-up" style="animation-delay: 0.3s;">
+        <span class="hero-cta inline-flex" data-hero-cta>
+          <a
+            href={localePath(lang, '/blog')}
+            class="inline-flex items-center justify-center gap-2 rounded-full btn-primary-gradient px-8 py-4 text-base font-semibold text-white shadow-lg shadow-primary/25"
+          >
+            <CatIcon class="h-5 w-5" />
+            {catNiang.cta}
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12h14"/>
+              <path d="m12 5 7 7-7 7"/>
+            </svg>
+          </a>
+        </span>
+        <span class="hero-cta inline-flex" data-hero-cta>
+          <a
+            href={localePath(lang, '/about')}
+            class="inline-flex items-center justify-center gap-2 rounded-full border bg-background/50 backdrop-blur px-8 py-4 text-base font-semibold text-foreground transition-colors hover:bg-muted"
+          >
+            <CatIcon class="h-5 w-5" />
+            {catNiang.secondaryCta}
+          </a>
+        </span>
       </div>
     </div>
   </div>
 </section>
+
+<style>
+  .hero-spotlight {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.5s ease;
+    background: radial-gradient(
+      520px circle at var(--mx, 50%) var(--my, 50%),
+      color-mix(in oklch, var(--primary) 22%, transparent) 0%,
+      color-mix(in oklch, var(--primary) 8%, transparent) 45%,
+      transparent 72%
+    );
+  }
+
+  .hero-dots {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    color: var(--foreground);
+  }
+
+  [data-hero-lit] .hero-spotlight {
+    opacity: 1;
+  }
+
+  .hero-blob {
+    transform: translate3d(calc(var(--px, 0) * 8px), calc(var(--py, 0) * 8px), 0);
+  }
+
+  .hero-blob-far {
+    transform: translate3d(calc(var(--px, 0) * -16px), calc(var(--py, 0) * -16px), 0);
+  }
+
+  /* 拆字发生在脚本里，span 拿不到作用域属性，故用 :global 并挂在标题选择器下 */
+  :global([data-hero-title] .hero-char) {
+    position: relative;
+  }
+
+  :global([data-hero-title] .hero-char-fx) {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  :global([data-hero-title] .hero-char[data-scrambling] .hero-char-base) {
+    opacity: 0;
+  }
+</style>
+
+<script>
+  const GLYPHS = '!<>-_\\/[]{}=+*^?#█';
+  const DECODE_MS = 700;
+  const CHAR_MS = 300;
+  const LAMBDA = 14;
+  const MAGNET_RADIUS = 120;
+  const MAGNET_GAIN = 0.4;
+  const MAGNET_MAX = 12;
+  const SPRING_K = 200;
+  const SPRING_C = 2 * Math.sqrt(SPRING_K);
+  const SPACING = 30;
+  const REVEAL_RADIUS = 380;
+  const PUSH_RADIUS = 150;
+  const PUSH_STRENGTH = 14;
+  const DOT_SPRING = 120;
+  const DOT_DAMP = 2 * Math.sqrt(DOT_SPRING) * 0.8;
+
+  type Char = { el: HTMLElement; fx: HTMLElement; lockAt: number; last: number };
+  type Magnet = { el: HTMLElement; cx: number; cy: number; x: number; y: number; vx: number; vy: number; tx: number; ty: number };
+
+  document.querySelectorAll<HTMLElement>('[data-hero]').forEach((hero) => {
+    const enabled =
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+      window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    if (!enabled) return;
+
+    const titleEl = hero.querySelector<HTMLElement>('[data-hero-title]');
+    const chars: Char[] = [];
+
+    if (titleEl) {
+      const text = (titleEl.textContent ?? '').trim();
+      const wrap = document.createElement('span');
+      wrap.setAttribute('aria-hidden', 'true');
+
+      Array.from(text).forEach((ch) => {
+        const el = document.createElement('span');
+        el.className = 'hero-char';
+        const base = document.createElement('span');
+        base.className = 'hero-char-base';
+        base.textContent = ch;
+        const fx = document.createElement('span');
+        fx.className = 'hero-char-fx';
+        el.append(base, fx);
+        wrap.append(el);
+        if (ch.trim()) chars.push({ el, fx, lockAt: 0, last: 0 });
+      });
+
+      titleEl.setAttribute('aria-label', text);
+      titleEl.replaceChildren(wrap);
+    }
+
+    const active = new Set<Char>();
+    let raf = 0;
+
+    function tick(now: number) {
+      active.forEach((char) => {
+        if (now >= char.lockAt) {
+          char.fx.textContent = '';
+          char.el.removeAttribute('data-scrambling');
+          active.delete(char);
+        } else if (now - char.last > 45) {
+          char.last = now;
+          char.fx.textContent = GLYPHS[(Math.random() * GLYPHS.length) | 0];
+        }
+      });
+      raf = active.size ? requestAnimationFrame(tick) : 0;
+    }
+
+    function scramble(char: Char, lockAt: number) {
+      char.el.setAttribute('data-scrambling', '');
+      char.lockAt = lockAt;
+      char.last = 0;
+      active.add(char);
+      if (!raf) raf = requestAnimationFrame(tick);
+    }
+
+    const startedAt = performance.now();
+    chars.forEach((char) => scramble(char, startedAt + CHAR_MS + Math.random() * (DECODE_MS - CHAR_MS)));
+
+    titleEl?.addEventListener('pointerover', (event) => {
+      const el = (event.target as HTMLElement).closest<HTMLElement>('.hero-char');
+      const char = el && chars.find((candidate) => candidate.el === el);
+      if (char && !active.has(char)) scramble(char, performance.now() + 380);
+    });
+
+    const magnets: Magnet[] = Array.from(hero.querySelectorAll<HTMLElement>('[data-hero-cta]')).map((el) => ({
+      el, cx: 0, cy: 0, x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0,
+    }));
+
+    let left = 0;
+    let top = 0;
+    let width = 1;
+    let height = 1;
+    let targetX = 0.5;
+    let targetY = 0.5;
+    let curX = 0.5;
+    let curY = 0.5;
+    let loop = 0;
+    let last = 0;
+
+    const canvas = hero.querySelector<HTMLCanvasElement>('.hero-dots');
+    const ctx = canvas?.getContext('2d') ?? null;
+
+    let cols = 0;
+    let count = 0;
+    let baseX = new Float32Array(0);
+    let baseY = new Float32Array(0);
+    let offX = new Float32Array(0);
+    let offY = new Float32Array(0);
+    let velX = new Float32Array(0);
+    let velY = new Float32Array(0);
+    let dotColor = '';
+    let pointerX = 0;
+    let pointerY = 0;
+    let pointerIn = false;
+    let presence = 0;
+
+    function measure() {
+      const rect = hero.getBoundingClientRect();
+      left = rect.left;
+      top = rect.top;
+      width = rect.width || 1;
+      height = rect.height || 1;
+      magnets.forEach((magnet) => {
+        const box = magnet.el.getBoundingClientRect();
+        magnet.cx = box.left + box.width / 2 - magnet.x;
+        magnet.cy = box.top + box.height / 2 - magnet.y;
+      });
+
+      if (!canvas || !ctx) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      dotColor = getComputedStyle(canvas).color;
+
+      cols = Math.ceil(width / SPACING) + 1;
+      count = cols * (Math.ceil(height / SPACING) + 1);
+      baseX = new Float32Array(count);
+      baseY = new Float32Array(count);
+      offX = new Float32Array(count);
+      offY = new Float32Array(count);
+      velX = new Float32Array(count);
+      velY = new Float32Array(count);
+      for (let i = 0; i < count; i++) {
+        baseX[i] = (i % cols) * SPACING + SPACING / 2;
+        baseY[i] = Math.floor(i / cols) * SPACING + SPACING / 2;
+      }
+    }
+
+    function frame(now: number) {
+      const dt = Math.min(0.05, last ? (now - last) / 1000 : 1 / 60);
+      last = now;
+
+      const ease = 1 - Math.exp(-LAMBDA * dt);
+      curX += (targetX - curX) * ease;
+      curY += (targetY - curY) * ease;
+      hero.style.setProperty('--mx', `${(curX * 100).toFixed(2)}%`);
+      hero.style.setProperty('--my', `${(curY * 100).toFixed(2)}%`);
+      hero.style.setProperty('--px', ((curX - 0.5) * 2).toFixed(3));
+      hero.style.setProperty('--py', ((curY - 0.5) * 2).toFixed(3));
+
+      let busy = Math.abs(targetX - curX) > 0.0005 || Math.abs(targetY - curY) > 0.0005;
+
+      magnets.forEach((magnet) => {
+        magnet.vx += (SPRING_K * (magnet.tx - magnet.x) - SPRING_C * magnet.vx) * dt;
+        magnet.vy += (SPRING_K * (magnet.ty - magnet.y) - SPRING_C * magnet.vy) * dt;
+        magnet.x += magnet.vx * dt;
+        magnet.y += magnet.vy * dt;
+
+        if (Math.hypot(magnet.vx, magnet.vy) < 0.05 && Math.hypot(magnet.tx - magnet.x, magnet.ty - magnet.y) < 0.05) {
+          magnet.x = magnet.tx;
+          magnet.y = magnet.ty;
+          magnet.vx = 0;
+          magnet.vy = 0;
+        } else {
+          busy = true;
+        }
+
+        magnet.el.style.transform = magnet.x || magnet.y
+          ? `translate3d(${magnet.x.toFixed(2)}px, ${magnet.y.toFixed(2)}px, 0)`
+          : '';
+      });
+
+      if (ctx) {
+        const goal = pointerIn ? 1 : 0;
+        presence += (goal - presence) * (1 - Math.exp(-10 * dt));
+        if (Math.abs(goal - presence) > 0.002) busy = true;
+
+        for (let i = 0; i < count; i++) {
+          let tx = 0;
+          let ty = 0;
+          if (pointerIn) {
+            const dx = baseX[i] - pointerX;
+            const dy = baseY[i] - pointerY;
+            const distance = Math.hypot(dx, dy);
+            if (distance < PUSH_RADIUS && distance > 0.01) {
+              const push = (1 - distance / PUSH_RADIUS) ** 2 * PUSH_STRENGTH;
+              tx = (dx / distance) * push;
+              ty = (dy / distance) * push;
+            }
+          }
+          velX[i] += (DOT_SPRING * (tx - offX[i]) - DOT_DAMP * velX[i]) * dt;
+          velY[i] += (DOT_SPRING * (ty - offY[i]) - DOT_DAMP * velY[i]) * dt;
+          offX[i] += velX[i] * dt;
+          offY[i] += velY[i] * dt;
+          if (Math.abs(velX[i]) + Math.abs(velY[i]) > 0.05) busy = true;
+        }
+
+        ctx.clearRect(0, 0, width, height);
+        if (presence > 0.002) {
+          ctx.fillStyle = dotColor;
+          for (let i = 0; i < count; i++) {
+            const distance = Math.hypot(baseX[i] - pointerX, baseY[i] - pointerY);
+            if (distance > REVEAL_RADIUS) continue;
+            const shift = Math.min(1, Math.hypot(offX[i], offY[i]) / 6);
+            ctx.globalAlpha = (1 - distance / REVEAL_RADIUS) * presence * (0.35 + 0.65 * shift);
+            ctx.beginPath();
+            ctx.arc(baseX[i] + offX[i], baseY[i] + offY[i], 1 + shift * 1.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      loop = busy ? requestAnimationFrame(frame) : 0;
+      if (!loop) last = 0;
+    }
+
+    function wake() {
+      if (!loop) loop = requestAnimationFrame(frame);
+    }
+
+    hero.addEventListener('pointerenter', measure);
+    window.addEventListener('resize', measure);
+
+    hero.addEventListener('pointermove', (event) => {
+      hero.setAttribute('data-hero-lit', '');
+      pointerIn = true;
+      pointerX = event.clientX - left;
+      pointerY = event.clientY - top;
+      targetX = Math.min(1, Math.max(0, (event.clientX - left) / width));
+      targetY = Math.min(1, Math.max(0, (event.clientY - top) / height));
+
+      magnets.forEach((magnet) => {
+        const dx = event.clientX - magnet.cx;
+        const dy = event.clientY - magnet.cy;
+        const distance = Math.hypot(dx, dy);
+        if (distance >= MAGNET_RADIUS) {
+          magnet.tx = 0;
+          magnet.ty = 0;
+          return;
+        }
+        const gain = (1 - distance / MAGNET_RADIUS) * MAGNET_GAIN;
+        let tx = dx * gain;
+        let ty = dy * gain;
+        const reach = Math.hypot(tx, ty);
+        if (reach > MAGNET_MAX) {
+          tx *= MAGNET_MAX / reach;
+          ty *= MAGNET_MAX / reach;
+        }
+        magnet.tx = tx;
+        magnet.ty = ty;
+      });
+
+      wake();
+    });
+
+    hero.addEventListener('pointerleave', () => {
+      hero.removeAttribute('data-hero-lit');
+      pointerIn = false;
+      targetX = 0.5;
+      targetY = 0.5;
+      magnets.forEach((magnet) => {
+        magnet.tx = 0;
+        magnet.ty = 0;
+      });
+      wake();
+    });
+  });
+</script>
