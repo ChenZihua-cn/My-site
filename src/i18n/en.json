@@ -50,7 +50,8 @@
     "intro": "Welcome to {name}! This is my personal blog for recording tech learning, project practice, and life reflections.",
     "aboutSiteBody": "This blog is built with Astro 7 + Tailwind CSS, featuring bilingual support (Chinese/English) and light/dark theme switching. Here I share tech articles, project logs, and life notes.",
     "emailLabel": "Email",
-    "githubLabel": "GitHub"
+    "githubLabel": "GitHub",
+    "easterEgg": "Easter Egg"
   },
   "footer": {
     "rights": "All rights reserved",
@@ -79,5 +80,14 @@
   "catNiang": {
     "cta": "Check out my posts meow~",
     "secondaryCta": "About me meow~"
+  },
+  "christmasGift": {
+    "title": "A Gift for ZYJ",
+    "description": "A Christmas gift for ZYJ: a 3D Christmas tree you can drag to rotate, slowly gathering snow.",
+    "cardDescription": "Open it — a 3D Christmas tree for ZYJ you can spin",
+    "backToAbout": "Back to About",
+    "canvasLabel": "A 3D Christmas tree that can be dragged to rotate",
+    "greeting": "Merry Christmas",
+    "subGreeting": "For ZYJ · Wishing you a peaceful, snowy season"
   }
 }

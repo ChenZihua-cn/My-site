@@ -50,7 +50,8 @@
     "intro": "欢迎来到 {name}！这是我的个人博客，记录技术学习、项目实践与生活中的思考。",
     "aboutSiteBody": "这个博客使用 Astro 7 + Tailwind CSS 构建，支持中英文双语切换和亮暗主题。在这里我会分享技术文章、项目总结和生活随笔。",
     "emailLabel": "邮箱",
-    "githubLabel": "GitHub"
+    "githubLabel": "GitHub",
+    "easterEgg": "小彩蛋"
   },
   "footer": {
     "rights": "保留所有权利",
@@ -79,5 +80,14 @@
   "catNiang": {
     "cta": "来看看文章喵~",
     "secondaryCta": "了解人家喵~"
+  },
+  "christmasGift": {
+    "title": "给 ZYJ 的礼物",
+    "description": "给 ZYJ 的圣诞礼物：一棵可以拖动旋转、会慢慢积雪的三维圣诞树。",
+    "cardDescription": "拆开看看，是给 ZYJ 的一棵三维圣诞树",
+    "backToAbout": "返回关于页",
+    "canvasLabel": "可以拖动旋转的三维圣诞树",
+    "greeting": "Merry Christmas",
+    "subGreeting": "To ZYJ · 圣诞快乐 · 雪落平安"
   }
 }

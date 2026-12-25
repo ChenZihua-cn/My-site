@@ -1,9 +1,10 @@
 ---
-import Layout from '../../layouts/Layout.astro';
-import Navbar from '../../components/layout/Navbar.astro';
-import Footer from '../../components/layout/Footer.astro';
-import { SITE } from '../../consts';
-import translations from '../../i18n/zh.json';
+import Layout from '../../../layouts/Layout.astro';
+import Navbar from '../../../components/layout/Navbar.astro';
+import Footer from '../../../components/layout/Footer.astro';
+import { SITE } from '../../../consts';
+import translations from '../../../i18n/zh.json';
+import { localePath } from '../../../utils/i18n';
 
 const t = translations;
 ---
@@ -31,6 +32,30 @@ const t = translations;
             <li>{t.about.emailLabel}: {SITE.email}</li>
             <li>{t.about.githubLabel}: <a href={SITE.github} class="text-primary">{SITE.github}</a></li>
           </ul>
+        </div>
+
+        <div class="mt-10">
+          <h2 class="text-2xl font-semibold mb-4">{t.about.easterEgg}</h2>
+          <a
+            href={localePath('zh', '/about/giftForZyj')}
+            class="group flex items-center gap-4 rounded-2xl border border-border bg-card p-5 no-underline transition-colors hover:border-primary/40 hover:bg-muted/50"
+          >
+            <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="8" width="18" height="4" rx="1"></rect>
+                <path d="M12 8v13"></path>
+                <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"></path>
+                <path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 5 12 8c0-3 2-5 4.5-5a2.5 2.5 0 0 1 0 5"></path>
+              </svg>
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block font-semibold text-foreground transition-colors group-hover:text-primary">{t.christmasGift.title}</span>
+              <span class="mt-1 block text-sm text-muted-foreground">{t.christmasGift.cardDescription}</span>
+            </span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 text-muted-foreground transition-all group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden="true">
+              <path d="m9 18 6-6-6-6"></path>
+            </svg>
+          </a>
         </div>
       </div>
     </div>

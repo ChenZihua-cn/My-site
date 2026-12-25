@@ -1,0 +1,1994 @@
+---
+import { localePath } from '../../utils/i18n';
+import zhTranslations from '../../i18n/zh.json';
+import enTranslations from '../../i18n/en.json';
+
+export interface Props {
+  lang?: 'zh' | 'en';
+}
+
+const { lang = 'zh' } = Astro.props;
+const t = lang === 'zh' ? zhTranslations : enTranslations;
+const tr = t.christmasGift;
+---
+
+<section class="christmas-gift relative isolate h-[calc(100svh-4rem)] min-h-[560px] w-full overflow-hidden">
+  <canvas
+    data-tree-canvas
+    class="block h-full w-full cursor-grab touch-none select-none active:cursor-grabbing"
+    role="img"
+    aria-label={tr.canvasLabel}
+  ></canvas>
+
+  <a
+    href={localePath(lang, '/about')}
+    class="absolute top-5 left-4 z-10 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/25 px-3.5 py-2 text-sm text-white/80 backdrop-blur-md transition-colors hover:bg-black/45 hover:text-white sm:top-7 sm:left-8"
+  >
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m15 18-6-6 6-6"></path>
+    </svg>
+    {tr.backToAbout}
+  </a>
+
+  <h1 class="sr-only">{tr.title}</h1>
+
+  <div class="pointer-events-none absolute inset-0">
+    <div class="christmas-greeting absolute inset-x-0 top-[11%] px-6 text-center lg:top-[30%] lg:right-[6%] lg:left-auto lg:max-w-[54%] lg:-translate-y-1/2 lg:px-0 lg:text-right xl:right-[7%]">
+      <p class="christmas-title text-5xl text-white md:text-6xl lg:text-6xl xl:text-8xl">{tr.greeting}</p>
+      <p class="christmas-sub mt-2 text-sm tracking-[0.12em] text-white/75 sm:mt-3 sm:text-base lg:tracking-[0.2em]">{tr.subGreeting}</p>
+    </div>
+  </div>
+</section>
+
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap');
+
+  .christmas-gift {
+    background: oklch(9% 0.035 265);
+  }
+
+  .christmas-title {
+    font-family: 'Great Vibes', 'Snell Roundhand', 'Apple Chancery', 'Segoe Script', 'Brush Script MT', cursive;
+    font-style: normal;
+    line-height: 1.1;
+    text-shadow:
+      0 0 34px oklch(88% 0.12 90 / 0.5),
+      0 0 80px oklch(80% 0.14 250 / 0.28),
+      0 2px 18px oklch(0% 0 0 / 0.55);
+  }
+
+  .christmas-sub {
+    text-shadow:
+      0 0 18px oklch(85% 0.08 90 / 0.35),
+      0 1px 12px oklch(0% 0 0 / 0.7);
+  }
+</style>
+
+<script>
+  (function () {
+    type RGB = readonly [number, number, number];
+    type Pt = { x: number; y: number };
+    type Branch = {
+      c: number;
+      s: number;
+      r0: number;
+      r1: number;
+      y0: number;
+      y1: number;
+      len: number;
+      sprite: number;
+      flip: boolean;
+      wide: number;
+      tier: number;
+      snowBias: number;
+    };
+    type Projected = {
+      px: number;
+      py: number;
+      persp: number;
+      depth: number;
+      zr: number;
+      depthCam: number;
+    };
+    type Light = Projected & {
+      c: number;
+      s: number;
+      r: number;
+      y: number;
+      rgb: RGB;
+      size: number;
+      alpha: number;
+      phase: number;
+      speed: number;
+      sparkle: boolean;
+      soft: boolean;
+    };
+    type Ornament = Projected & { c: number; s: number; r: number; y: number; size: number; sprite: number; phase: number; snowBias: number; d: number };
+    type Snowflake = {
+      nx: number;
+      ny: number;
+      depth: number;
+      size: number;
+      speed: number;
+      sway: number;
+      phase: number;
+      alpha: number;
+      gz: number;
+    };
+    type SkyStar = { nx: number; ny: number; size: number; phase: number; speed: number; big: boolean };
+    type ProjectedBranch = { sx0: number; sy0: number; sx1: number; sy1: number; lenPx: number; base: number; depth: number; sortKey: number } & Branch;
+
+    const canvas = document.querySelector<HTMLCanvasElement>('[data-tree-canvas]');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const TAU = Math.PI * 2;
+    const FOCAL = 1800;
+    const PITCH = 0.4;
+    const COS_P = Math.cos(PITCH);
+    const SIN_P = Math.sin(PITCH);
+    const TREE_H = 460;
+    const TREE_R = 195;
+    const STAR_Y = 456;
+    const TIERS = 12;
+    const SPRITE_W = 640;
+    const SPRITE_H = 250;
+    const SPRITE_ROOT_Y = 125;
+
+    function mulberry32(seed: number) {
+      let a = seed;
+      return function () {
+        a |= 0;
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+    const smoothstep01 = (t: number) => {
+      const x = clamp(t, 0, 1);
+      return x * x * (3 - 2 * x);
+    };
+    const coneR = (y: number) => TREE_R * Math.pow(clamp(1 - y / TREE_H, 0, 1), 0.9);
+
+    // 预渲染的冷杉枝：底层暗部 + 主枝/侧枝/小分叉 + 双层针叶 + 霜雪与暖光
+    function makeBough(seed: number, frost: number): { green: HTMLCanvasElement; snow: HTMLCanvasElement } {
+      const rnd = mulberry32(seed);
+      const r = (a: number, b: number) => a + (b - a) * rnd();
+      const W = SPRITE_W;
+      const H = SPRITE_H;
+      const RY = SPRITE_ROOT_Y;
+      const off = document.createElement('canvas');
+      off.width = W;
+      off.height = H;
+      const g = off.getContext('2d');
+      const snowCanvas = document.createElement('canvas');
+      snowCanvas.width = W;
+      snowCanvas.height = H;
+      if (!g) return { green: off, snow: snowCanvas };
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+
+      type Spine = { pts: Pt[]; weight: number };
+      const spines: Spine[] = [];
+
+      const main: Pt[] = [];
+      const sag = r(4, 11);
+      const phase = r(0, TAU);
+      for (let i = 0; i <= 34; i++) {
+        const u = i / 34;
+        main.push({
+          x: 6 + u * (W - 14),
+          y: RY + Math.sin(u * Math.PI) * sag - u * 6 + Math.sin(u * 10 + phase) * 1.8,
+        });
+      }
+      spines.push({ pts: main, weight: 1 });
+
+      for (let i = 0; i < 9; i++) {
+        const u = 0.1 + (i / 8) * 0.8 + r(-0.025, 0.025);
+        const base = main[clamp(Math.round(u * 34), 0, 34)];
+        const side = i % 2 === 0 ? 1 : -1;
+        const spread = r(0.42, 0.8);
+        const twigLen = r(46, 108) * (1 - u * 0.34);
+        const pts: Pt[] = [{ x: base.x, y: base.y }];
+        const steps = 10;
+        let x = base.x;
+        let y = base.y;
+        for (let j = 1; j <= steps; j++) {
+          const q = j / steps;
+          const a = side * spread * (1 - q * 0.56);
+          x += (Math.cos(a) * twigLen) / steps;
+          y += (Math.sin(a) * twigLen) / steps;
+          pts.push({ x, y });
+        }
+        spines.push({ pts, weight: 0.86 });
+
+        if (twigLen > 45) {
+          const forks = rnd() < 0.55 ? 2 : 1;
+          for (let f = 0; f < forks; f++) {
+            const q = r(0.35, 0.72);
+            const bp = pts[clamp(Math.round(q * steps), 1, steps - 1)];
+            const bside = rnd() < 0.5 ? 1 : -1;
+            const fl = twigLen * r(0.22, 0.36);
+            const fa = side * spread * 0.6 + bside * r(0.35, 0.7);
+            const fpts: Pt[] = [{ x: bp.x, y: bp.y }];
+            let fx = bp.x;
+            let fy = bp.y;
+            for (let j = 1; j <= 5; j++) {
+              const q2 = j / 5;
+              const a2 = fa + side * 0.15 * q2;
+              fx += (Math.cos(a2) * fl) / 5;
+              fy += (Math.sin(a2) * fl) / 5;
+              fpts.push({ x: fx, y: fy });
+            }
+            spines.push({ pts: fpts, weight: 0.58 });
+          }
+        }
+      }
+
+      // 深色底层雾团，保证枝条内部不透出背景；越靠近枝尖越淡，避免外缘出现硬边暗块
+      for (const spine of spines) {
+        const last = Math.max(1, spine.pts.length - 1);
+        for (let i = 0; i < spine.pts.length; i += 2) {
+          const p = spine.pts[i];
+          const fade = 1 - (i / last) * 0.62;
+          const rad = r(14, 27) * (0.65 + spine.weight * 0.45) * (0.5 + 0.5 * fade);
+          const shade = r(0, 1);
+          const cr = Math.round(5 + shade * 20);
+          const cg = Math.round(36 + shade * 54);
+          const cb = Math.round(22 + shade * 30);
+          const grd = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
+          grd.addColorStop(0, `rgba(${cr},${cg},${cb},${(r(0.3, 0.55) * (0.35 + 0.65 * fade)).toFixed(2)})`);
+          grd.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+          g.fillStyle = grd;
+          g.beginPath();
+          g.arc(p.x, p.y, rad, 0, TAU);
+          g.fill();
+        }
+      }
+
+      const styleCache = new Map<string, string>();
+      function strokeColor(cr: number, cg: number, cb: number, alpha: number) {
+        const qa = Math.round(alpha * 20) / 20;
+        const key = `${cr}|${cg}|${cb}|${qa}`;
+        let s = styleCache.get(key);
+        if (!s) {
+          s = `rgba(${cr},${cg},${cb},${qa})`;
+          styleCache.set(key, s);
+        }
+        return s;
+      }
+
+      // 两层针叶：底层长而暗撑体积，上层短而亮带高光
+      for (const spine of spines) {
+        const { pts, weight } = spine;
+        for (let pass = 0; pass < 2; pass++) {
+          for (let i = 0; i < pts.length - 1; i++) {
+            const a = pts[i];
+            const b = pts[i + 1];
+            const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+            if (segLen < 0.01) continue;
+            const tangent = Math.atan2(b.y - a.y, b.x - a.x);
+            const count = Math.max(1, Math.round(segLen * (pass === 0 ? 1.05 : 1.7) * weight));
+            for (let k = 0; k < count; k++) {
+              const u = rnd();
+              const bx = a.x + (b.x - a.x) * u;
+              const by = a.y + (b.y - a.y) * u;
+              const side = rnd() < 0.5 ? 1 : -1;
+              const ang = tangent + side * r(0.38, 1.08);
+              let len: number;
+              let lw: number;
+              let alpha: number;
+              let cr: number;
+              let cg: number;
+              let cb: number;
+              const roll = rnd();
+              if (pass === 0) {
+                len = r(11, 25) * (0.72 + 0.45 * weight);
+                lw = r(1.15, 2.35);
+                alpha = r(0.32, 0.66);
+                const mixv = rnd();
+                cr = Math.round(6 + mixv * 14);
+                cg = Math.round(38 + mixv * 42);
+                cb = Math.round(24 + mixv * 24);
+              } else {
+                len = r(6.5, 18.5) * (0.75 + 0.4 * weight);
+                lw = r(0.7, 1.7);
+                alpha = r(0.5, 0.96);
+                const upBright = side < 0 ? r(8, 24) : r(-8, 8);
+                if (roll < 0.24) {
+                  cr = Math.round(10 + upBright * 0.2);
+                  cg = Math.round(62 + upBright * 0.7);
+                  cb = Math.round(36 + upBright * 0.4);
+                } else if (roll < 0.56) {
+                  cr = Math.round(22 + upBright);
+                  cg = Math.round(96 + upBright * 1.6);
+                  cb = Math.round(52 + upBright * 0.8);
+                } else if (roll < 0.8) {
+                  cr = Math.round(48 + upBright);
+                  cg = Math.round(140 + upBright * 1.3);
+                  cb = Math.round(72 + upBright * 0.7);
+                } else if (roll < 1 - frost) {
+                  cr = Math.round(112 + upBright);
+                  cg = Math.round(192 + upBright);
+                  cb = Math.round(118 + upBright * 0.6);
+                } else if (roll < 1 - frost * 0.35) {
+                  cr = 202;
+                  cg = 230;
+                  cb = 212;
+                } else {
+                  cr = 226;
+                  cg = 214;
+                  cb = 154;
+                }
+              }
+              const ex = bx + Math.cos(ang) * len;
+              const ey = by + Math.sin(ang) * len;
+              g.strokeStyle = strokeColor(cr, cg, cb, alpha);
+              g.lineWidth = lw;
+              g.beginPath();
+              g.moveTo(bx, by);
+              g.lineTo(ex, ey);
+              g.stroke();
+
+              if (pass === 1 && (rnd() < 0.045 || (roll >= 1 - frost && rnd() < 0.5))) {
+                g.fillStyle = `rgba(236,246,255,${r(0.55, 0.95).toFixed(2)})`;
+                g.beginPath();
+                g.arc(ex, ey, r(0.8, 1.9), 0, TAU);
+                g.fill();
+              }
+            }
+          }
+        }
+      }
+
+      // 枝面零星积雪团
+      for (let i = 0; i < 7; i++) {
+        const spine = spines[Math.floor(rnd() * Math.min(5, spines.length))];
+        const p = spine.pts[Math.floor(rnd() * spine.pts.length)];
+        const sx = p.x + r(-7, 7);
+        const sy = p.y - r(3, 13);
+        const rad = r(5, 12);
+        const sg = g.createRadialGradient(sx, sy, 0, sx, sy, rad);
+        sg.addColorStop(0, `rgba(234,245,255,${r(0.26, 0.46).toFixed(2)})`);
+        sg.addColorStop(0.6, `rgba(212,232,255,${r(0.1, 0.2).toFixed(2)})`);
+        sg.addColorStop(1, 'rgba(200,225,255,0)');
+        g.fillStyle = sg;
+        g.beginPath();
+        g.arc(sx, sy, rad, 0, TAU);
+        g.fill();
+        g.fillStyle = 'rgba(245,250,255,0.85)';
+        for (let j = 0; j < 9; j++) {
+          g.beginPath();
+          g.arc(sx + r(-rad * 0.7, rad * 0.7), sy + r(-rad * 0.45, rad * 0.45), r(0.6, 1.5), 0, TAU);
+          g.fill();
+        }
+      }
+
+      // 光照与体积：根部压暗、顶部偏冷、枝尖带暖光
+      g.globalCompositeOperation = 'source-atop';
+      const shadeGrad = g.createLinearGradient(0, 0, W, 0);
+      shadeGrad.addColorStop(0, 'rgba(0,10,7,0.6)');
+      shadeGrad.addColorStop(0.35, 'rgba(0,10,7,0.33)');
+      shadeGrad.addColorStop(0.72, 'rgba(0,10,7,0.09)');
+      shadeGrad.addColorStop(1, 'rgba(0,10,7,0)');
+      g.fillStyle = shadeGrad;
+      g.fillRect(0, 0, W, H);
+
+      const topGrad = g.createLinearGradient(0, RY - 110, 0, RY + 110);
+      topGrad.addColorStop(0, 'rgba(208,232,255,0.1)');
+      topGrad.addColorStop(0.45, 'rgba(208,232,255,0)');
+      topGrad.addColorStop(1, 'rgba(0,8,4,0.12)');
+      g.fillStyle = topGrad;
+      g.fillRect(0, 0, W, H);
+
+      const warmGrad = g.createLinearGradient(W * 0.7, 0, W, 0);
+      warmGrad.addColorStop(0, 'rgba(255,224,160,0)');
+      warmGrad.addColorStop(1, 'rgba(255,224,160,0.11)');
+      g.fillStyle = warmGrad;
+      g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'source-over';
+
+      // 单独的“积雪层”sprite：运行时按积雪进度逐渐叠上去
+      const sg = snowCanvas.getContext('2d');
+      if (sg) {
+        sg.lineCap = 'round';
+        for (const spine of spines) {
+          const { pts, weight } = spine;
+          const last = pts.length - 1;
+          if (last < 1) continue;
+          // 沿枝条上侧铺雪团
+          const step = 2;
+          for (let i = 0; i < pts.length; i += step) {
+            const a = pts[i];
+            const b = pts[Math.min(last, i + 1)];
+            const segLen = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+            const nx = (b.y - a.y) / segLen;
+            const ny = -(b.x - a.x) / segLen;
+            const fade = 1 - (i / last) * 0.25;
+            const offUp = r(3, 11) * fade;
+            const sx = a.x + nx * offUp + r(-5, 5);
+            const sy = a.y + ny * offUp + r(-3, 3);
+            const rad = r(5, 12) * (0.7 + 0.45 * weight) * fade;
+            const grd = sg.createRadialGradient(sx, sy - rad * 0.25, 0, sx, sy, rad);
+            grd.addColorStop(0, `rgba(252, 254, 255, ${r(0.75, 0.95).toFixed(2)})`);
+            grd.addColorStop(0.55, `rgba(228, 240, 255, ${r(0.55, 0.8).toFixed(2)})`);
+            grd.addColorStop(0.85, `rgba(182, 208, 246, ${r(0.2, 0.36).toFixed(2)})`);
+            grd.addColorStop(1, 'rgba(160, 192, 238, 0)');
+            sg.fillStyle = grd;
+            sg.beginPath();
+            sg.arc(sx, sy, rad, 0, TAU);
+            sg.fill();
+
+            // 上侧覆雪针叶
+            if (rnd() < 0.7) {
+              const len = r(5, 12);
+              const ang = Math.atan2(ny, nx) + r(-0.9, 0.9);
+              sg.strokeStyle = `rgba(236, 246, 255, ${r(0.35, 0.7).toFixed(2)})`;
+              sg.lineWidth = r(0.8, 1.5);
+              sg.beginPath();
+              sg.moveTo(sx, sy);
+              sg.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+              sg.stroke();
+            }
+
+            // 雪晶亮点
+            if (rnd() < 0.5) {
+              sg.fillStyle = `rgba(255, 255, 255, ${r(0.6, 0.95).toFixed(2)})`;
+              sg.beginPath();
+              sg.arc(sx + r(-rad * 0.6, rad * 0.6), sy + r(-rad * 0.35, rad * 0.35), r(0.7, 1.7), 0, TAU);
+              sg.fill();
+            }
+          }
+          // 枝尖挂雪
+          const tip = pts[last];
+          const tipRad = r(5, 9) * (0.7 + 0.4 * weight);
+          const tipG = sg.createRadialGradient(tip.x, tip.y - 2, 0, tip.x, tip.y - 1, tipRad);
+          tipG.addColorStop(0, 'rgba(250, 254, 255, 0.9)');
+          tipG.addColorStop(0.6, 'rgba(214, 234, 255, 0.55)');
+          tipG.addColorStop(1, 'rgba(170, 200, 242, 0)');
+          sg.fillStyle = tipG;
+          sg.beginPath();
+          sg.arc(tip.x, tip.y - 1, tipRad, 0, TAU);
+          sg.fill();
+        }
+      }
+
+      return { green: off, snow: snowCanvas };
+    }
+
+    const BOUGH_SEEDS: [number, number][] = [
+      [11, 0.13],
+      [29, 0.17],
+      [43, 0.11],
+      [59, 0.19],
+      [73, 0.14],
+      [97, 0.16],
+    ];
+    const boughs = BOUGH_SEEDS.map(([seed, frost]) => makeBough(seed, frost));
+
+    function createSpriteCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D | null] {
+      const sprite = document.createElement('canvas');
+      sprite.width = w;
+      sprite.height = h;
+      return [sprite, sprite.getContext('2d')];
+    }
+
+    // 光晕 sprite（64px），中心偏白，外圈染色
+    const glowSprites = new Map<string, HTMLCanvasElement>();
+    function glowSprite(rgb: RGB, soft: boolean): HTMLCanvasElement {
+      const key = `${rgb.join(',')}|${soft ? 's' : 'h'}`;
+      const cached = glowSprites.get(key);
+      if (cached) return cached;
+
+      const size = 64;
+      const [sprite, g] = createSpriteCanvas(size, size);
+      if (!g) return sprite;
+
+      const [r, gr, b] = rgb;
+      const cr = Math.round(r * 0.32 + 255 * 0.68);
+      const cg = Math.round(gr * 0.32 + 255 * 0.68);
+      const cb = Math.round(b * 0.32 + 255 * 0.68);
+      const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+      if (soft) {
+        grad.addColorStop(0, `rgba(${r},${gr},${b},0.72)`);
+        grad.addColorStop(0.35, `rgba(${r},${gr},${b},0.34)`);
+        grad.addColorStop(0.7, `rgba(${r},${gr},${b},0.1)`);
+        grad.addColorStop(1, `rgba(${r},${gr},${b},0)`);
+      } else {
+        grad.addColorStop(0, `rgba(${cr},${cg},${cb},1)`);
+        grad.addColorStop(0.16, `rgba(${r},${gr},${b},0.94)`);
+        grad.addColorStop(0.34, `rgba(${r},${gr},${b},0.46)`);
+        grad.addColorStop(0.62, `rgba(${r},${gr},${b},0.12)`);
+        grad.addColorStop(1, `rgba(${r},${gr},${b},0)`);
+      }
+      g.fillStyle = grad;
+      g.fillRect(0, 0, size, size);
+
+      glowSprites.set(key, sprite);
+      return sprite;
+    }
+
+    function fillStarRays(g: CanvasRenderingContext2D, cx: number, cy: number, rays: [number, number, number][]) {
+      for (const [angle, len, width] of rays) {
+        g.save();
+        g.translate(cx, cy);
+        g.rotate(angle);
+        g.beginPath();
+        g.moveTo(0, -width);
+        g.lineTo(len, 0);
+        g.lineTo(0, width);
+        g.closePath();
+        g.fill();
+        g.restore();
+      }
+    }
+
+    // 四芒星闪光 sprite（96px）
+    const sparkleSprite = (() => {
+      const size = 96;
+      const [sprite, g] = createSpriteCanvas(size, size);
+      if (!g) return sprite;
+      const c = size / 2;
+      const glow = g.createRadialGradient(c, c, 0, c, c, c);
+      glow.addColorStop(0, 'rgba(255,252,238,0.95)');
+      glow.addColorStop(0.2, 'rgba(255,238,196,0.5)');
+      glow.addColorStop(0.55, 'rgba(255,220,150,0.12)');
+      glow.addColorStop(1, 'rgba(255,220,150,0)');
+      g.fillStyle = glow;
+      g.fillRect(0, 0, size, size);
+
+      g.fillStyle = 'rgba(255,250,232,0.95)';
+      fillStarRays(g, c, c, [
+        [0, 44, 2.6],
+        [Math.PI / 2, 44, 2.6],
+        [Math.PI / 4, 25, 1.8],
+        [-Math.PI / 4, 25, 1.8],
+      ]);
+      return sprite;
+    })();
+
+    // 树顶金星 sprite（256px）
+    const starSprite = (() => {
+      const size = 256;
+      const [sprite, g] = createSpriteCanvas(size, size);
+      if (!g) return sprite;
+      const c = size / 2;
+
+      const glow = g.createRadialGradient(c, c, 0, c, c, c);
+      glow.addColorStop(0, 'rgba(255,240,200,0.9)');
+      glow.addColorStop(0.18, 'rgba(255,220,140,0.55)');
+      glow.addColorStop(0.42, 'rgba(255,196,96,0.2)');
+      glow.addColorStop(0.72, 'rgba(255,180,70,0.06)');
+      glow.addColorStop(1, 'rgba(255,180,70,0)');
+      g.fillStyle = glow;
+      g.fillRect(0, 0, size, size);
+
+      g.fillStyle = 'rgba(255,246,214,0.92)';
+      fillStarRays(g, c, c, [
+        [-Math.PI / 2, 124, 5],
+        [Math.PI / 2, 110, 5],
+        [0, 92, 4.2],
+        [Math.PI, 92, 4.2],
+        [-Math.PI / 4, 56, 3],
+        [Math.PI / 4, 56, 3],
+        [(Math.PI * 3) / 4, 56, 3],
+        [-(Math.PI * 3) / 4, 56, 3],
+      ]);
+
+      g.save();
+      g.translate(c, c);
+      const star = g.createRadialGradient(0, 0, 0, 0, 0, 30);
+      star.addColorStop(0, 'rgba(255,255,248,1)');
+      star.addColorStop(0.5, 'rgba(255,236,170,1)');
+      star.addColorStop(1, 'rgba(255,196,86,0.9)');
+      g.fillStyle = star;
+      g.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const rad = i % 2 === 0 ? 30 : 12;
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const x = Math.cos(a) * rad;
+        const y = Math.sin(a) * rad;
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.closePath();
+      g.fill();
+      g.restore();
+
+      return sprite;
+    })();
+
+    // 彩球：玻璃 / 金属两种材质，带主高光、环境反光、暖色灯串反射、冷色轮廓光与金属挂帽
+    const ORN_SIZE = 128;
+    const ORN_C = 64;
+    const ORN_R = 52;
+    type OrnamentSpec = { rgb: RGB; metal?: boolean };
+    const ORNAMENT_SPECS: OrnamentSpec[] = [
+      { rgb: [214, 34, 48] },
+      { rgb: [236, 54, 44] },
+      { rgb: [190, 26, 68] },
+      { rgb: [232, 174, 66], metal: true },
+      { rgb: [196, 138, 38], metal: true },
+      { rgb: [204, 216, 234], metal: true },
+      { rgb: [72, 118, 214] },
+      { rgb: [36, 132, 96] },
+    ];
+    const mixRgb = (a: RGB, b: RGB, t: number): RGB => [
+      Math.round(a[0] + (b[0] - a[0]) * t),
+      Math.round(a[1] + (b[1] - a[1]) * t),
+      Math.round(a[2] + (b[2] - a[2]) * t),
+    ];
+    const rgbA = (c: RGB, a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+    function makeOrnament(spec: OrnamentSpec): HTMLCanvasElement {
+      const rgb = spec.rgb;
+      const metal = !!spec.metal;
+      const coolMetal = metal && rgb[2] > rgb[0];
+      const [sprite, g] = createSpriteCanvas(ORN_SIZE, ORN_SIZE);
+      if (!g) return sprite;
+
+      const cx = ORN_C;
+      const cy = ORN_C + 3;
+      const rad = ORN_R;
+
+      g.save();
+      g.beginPath();
+      g.arc(cx, cy, rad, 0, TAU);
+      g.clip();
+
+      // 主渐变：左上主光 → 中间固有色 → 右下阴影与边缘反光
+      const base = g.createRadialGradient(cx - 20, cy - 22, 4, cx - 4, cy - 4, rad * 1.18);
+      if (metal) {
+        const shadow = coolMetal ? ([12, 18, 32] as RGB) : ([26, 14, 4] as RGB);
+        base.addColorStop(0, rgbA(mixRgb(rgb, [255, 252, 246], 0.9), 1));
+        base.addColorStop(0.14, rgbA(mixRgb(rgb, [255, 242, 212], coolMetal ? 0.62 : 0.5), 1));
+        base.addColorStop(0.38, rgbA(rgb, 1));
+        base.addColorStop(0.62, rgbA(mixRgb(rgb, shadow, 0.45), 1));
+        base.addColorStop(0.82, rgbA(mixRgb(rgb, shadow, 0.74), 1));
+        base.addColorStop(0.94, rgbA(mixRgb(rgb, coolMetal ? [150, 180, 230] : [130, 96, 42], 0.25), 1));
+        base.addColorStop(1, rgbA(mixRgb(rgb, shadow, 0.6), 1));
+      } else {
+        base.addColorStop(0, rgbA(mixRgb(rgb, [255, 255, 255], 0.58), 1));
+        base.addColorStop(0.2, rgbA(mixRgb(rgb, [255, 255, 255], 0.18), 1));
+        base.addColorStop(0.5, rgbA(rgb, 1));
+        base.addColorStop(0.74, rgbA(mixRgb(rgb, [10, 6, 16], 0.45), 1));
+        base.addColorStop(0.9, rgbA(mixRgb(rgb, [8, 10, 26], 0.68), 1));
+        base.addColorStop(1, rgbA(mixRgb(rgb, [110, 140, 200], 0.22), 1));
+      }
+      g.fillStyle = base;
+      g.fillRect(0, 0, ORN_SIZE, ORN_SIZE);
+
+      // 右下环境遮蔽
+      const ao = g.createRadialGradient(cx + 30, cy + 34, 6, cx + 14, cy + 16, rad * 1.25);
+      ao.addColorStop(0, 'rgba(2,4,10,0.42)');
+      ao.addColorStop(0.55, 'rgba(2,4,10,0.16)');
+      ao.addColorStop(1, 'rgba(2,4,10,0)');
+      g.fillStyle = ao;
+      g.fillRect(0, 0, ORN_SIZE, ORN_SIZE);
+
+      if (metal) {
+        // 金属条带反射
+        g.save();
+        g.translate(cx, cy);
+        g.rotate(-0.22);
+        const band = g.createLinearGradient(0, -rad, 0, rad);
+        band.addColorStop(0.2, 'rgba(255,250,230,0)');
+        band.addColorStop(0.34, 'rgba(255,248,224,0.3)');
+        band.addColorStop(0.46, 'rgba(255,255,255,0.08)');
+        band.addColorStop(0.58, 'rgba(20,10,2,0.24)');
+        band.addColorStop(0.68, 'rgba(20,10,2,0)');
+        g.fillStyle = band;
+        g.beginPath();
+        g.ellipse(0, 0, rad * 1.1, rad * 0.92, 0, 0, TAU);
+        g.fill();
+        g.restore();
+      } else {
+        // 玻璃内透：中下部微亮
+        const inner = g.createRadialGradient(cx + 8, cy + 26, 4, cx + 10, cy + 24, rad * 0.85);
+        inner.addColorStop(0, rgbA(mixRgb(rgb, [255, 220, 180], 0.35), 0.38));
+        inner.addColorStop(0.6, rgbA(mixRgb(rgb, [255, 180, 120], 0.2), 0.16));
+        inner.addColorStop(1, rgbA(rgb, 0));
+        g.fillStyle = inner;
+        g.fillRect(0, 0, ORN_SIZE, ORN_SIZE);
+      }
+
+      // 暖色反光（来自树上灯串，右下）
+      g.globalCompositeOperation = 'lighter';
+      const warm = g.createRadialGradient(cx + 26, cy + 26, 2, cx + 24, cy + 24, rad * 0.72);
+      warm.addColorStop(0, coolMetal ? 'rgba(255,214,150,0.24)' : 'rgba(255,214,150,0.5)');
+      warm.addColorStop(0.5, coolMetal ? 'rgba(255,190,120,0.08)' : 'rgba(255,190,120,0.18)');
+      warm.addColorStop(1, 'rgba(255,180,100,0)');
+      g.fillStyle = warm;
+      g.fillRect(0, 0, ORN_SIZE, ORN_SIZE);
+      g.globalCompositeOperation = 'source-over';
+
+      // 冷色天光反射（左上边缘）
+      const cool = g.createRadialGradient(cx - 34, cy - 34, 2, cx - 26, cy - 28, rad * 0.85);
+      cool.addColorStop(0, 'rgba(190,220,255,0.4)');
+      cool.addColorStop(0.55, 'rgba(160,200,255,0.12)');
+      cool.addColorStop(1, 'rgba(150,190,255,0)');
+      g.fillStyle = cool;
+      g.fillRect(0, 0, ORN_SIZE, ORN_SIZE);
+
+      // 主高光（窗形反光）与高光核心
+      g.save();
+      g.translate(cx - 17, cy - 21);
+      g.rotate(-0.62);
+      const specW = metal ? 27 : 23;
+      const specH = metal ? 12 : 10;
+      const specGrad = g.createRadialGradient(0, 0, 1, 0, 0, specW);
+      specGrad.addColorStop(0, 'rgba(255,255,255,0.96)');
+      specGrad.addColorStop(0.35, 'rgba(255,253,246,0.72)');
+      specGrad.addColorStop(0.72, 'rgba(255,250,238,0.18)');
+      specGrad.addColorStop(1, 'rgba(255,250,238,0)');
+      g.fillStyle = specGrad;
+      g.beginPath();
+      g.ellipse(0, 0, specW, specH, 0, 0, TAU);
+      g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.92)';
+      g.beginPath();
+      g.ellipse(-6, -1, 5.5, 3.2, 0, 0, TAU);
+      g.fill();
+      g.restore();
+
+      // 副高光
+      g.fillStyle = 'rgba(255,250,238,0.55)';
+      g.beginPath();
+      g.arc(cx + 16, cy - 27, 3.2, 0, TAU);
+      g.fill();
+
+      // 底部雪地反光
+      const bottom = g.createRadialGradient(cx, cy + rad * 0.86, 0, cx, cy + rad * 0.86, rad * 0.5);
+      bottom.addColorStop(0, 'rgba(190,220,255,0.32)');
+      bottom.addColorStop(1, 'rgba(190,220,255,0)');
+      g.fillStyle = bottom;
+      g.fillRect(0, 0, ORN_SIZE, ORN_SIZE);
+
+      // 菲涅尔轮廓光
+      const rim = g.createLinearGradient(cx - rad, cy - rad, cx + rad, cy + rad);
+      rim.addColorStop(0, metal ? 'rgba(255,246,214,0.7)' : 'rgba(255,240,230,0.55)');
+      rim.addColorStop(0.32, 'rgba(255,255,255,0)');
+      rim.addColorStop(0.66, 'rgba(10,14,30,0.18)');
+      rim.addColorStop(1, 'rgba(190,220,255,0.5)');
+      g.strokeStyle = rim;
+      g.lineWidth = 2.6;
+      g.beginPath();
+      g.arc(cx, cy, rad - 1.3, 0, TAU);
+      g.stroke();
+
+      // 下缘亮弧
+      g.strokeStyle = 'rgba(220,236,255,0.4)';
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.arc(cx, cy, rad * 0.86, 0.35, 1.25);
+      g.stroke();
+      g.restore();
+
+      // 金属挂帽与挂环
+      const capTop = cy - rad - 12;
+      const gold = g.createLinearGradient(cx - 11, 0, cx + 11, 0);
+      gold.addColorStop(0, 'rgb(74, 48, 14)');
+      gold.addColorStop(0.28, 'rgb(214, 168, 74)');
+      gold.addColorStop(0.5, 'rgb(255, 236, 170)');
+      gold.addColorStop(0.72, 'rgb(196, 146, 52)');
+      gold.addColorStop(1, 'rgb(62, 40, 10)');
+
+      g.strokeStyle = 'rgb(190, 152, 76)';
+      g.lineWidth = 2.4;
+      g.beginPath();
+      g.ellipse(cx, capTop + 3, 4.2, 5, 0, 0, TAU);
+      g.stroke();
+
+      // 挂绳
+      g.strokeStyle = 'rgba(150, 122, 72, 0.5)';
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(cx, capTop + 1);
+      g.lineTo(cx, 0);
+      g.stroke();
+
+      g.fillStyle = 'rgba(8, 5, 2, 0.45)';
+      g.beginPath();
+      g.ellipse(cx, capTop + 22, 11, 3.5, 0, 0, TAU);
+      g.fill();
+
+      g.fillStyle = gold;
+      g.beginPath();
+      g.roundRect(cx - 10, capTop + 8, 20, 13, 3);
+      g.fill();
+      g.beginPath();
+      g.ellipse(cx, capTop + 19, 10.5, 2.8, 0, 0, TAU);
+      g.fill();
+
+      g.fillStyle = 'rgba(255,244,200,0.55)';
+      g.beginPath();
+      g.ellipse(cx - 3, capTop + 12, 5, 2.2, 0, 0, TAU);
+      g.fill();
+
+      return sprite;
+    }
+    const ornamentSprites = ORNAMENT_SPECS.map(makeOrnament);
+    const ornamentGlows = ORNAMENT_SPECS.map((spec) =>
+      glowSprite(spec.metal ? mixRgb(spec.rgb, [255, 230, 170], 0.4) : spec.rgb, true)
+    );
+
+    // 地面 / 雪的 sprite
+    const crispSnowSprite = (() => {
+      const size = 32;
+      const [sprite, g] = createSpriteCanvas(size, size);
+      if (!g) return sprite;
+      const grd = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+      grd.addColorStop(0, 'rgba(255,255,255,1)');
+      grd.addColorStop(0.35, 'rgba(240,247,255,0.75)');
+      grd.addColorStop(0.7, 'rgba(220,235,255,0.2)');
+      grd.addColorStop(1, 'rgba(220,235,255,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, size, size);
+      return sprite;
+    })();
+    const softSnowSprite = (() => {
+      const size = 48;
+      const [sprite, g] = createSpriteCanvas(size, size);
+      if (!g) return sprite;
+      const grd = g.createRadialGradient(24, 24, 0, 24, 24, 24);
+      grd.addColorStop(0, 'rgba(255,255,255,0.85)');
+      grd.addColorStop(0.45, 'rgba(235,244,255,0.45)');
+      grd.addColorStop(1, 'rgba(220,235,255,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, size, size);
+      return sprite;
+    })();
+    const snowCapSprite = (() => {
+      const w = 96;
+      const h = 48;
+      const [sprite, g] = createSpriteCanvas(w, h);
+      if (!g) return sprite;
+      g.save();
+      g.translate(w / 2, h / 2 + 2);
+      g.scale(1, 0.56);
+      const grd = g.createRadialGradient(-10, -8, 2, 0, 0, 44);
+      grd.addColorStop(0, 'rgba(255,255,255,0.98)');
+      grd.addColorStop(0.5, 'rgba(232,244,255,0.92)');
+      grd.addColorStop(0.82, 'rgba(176,206,248,0.5)');
+      grd.addColorStop(1, 'rgba(140,176,232,0)');
+      g.fillStyle = grd;
+      g.beginPath();
+      g.arc(0, 0, 44, 0, TAU);
+      g.fill();
+      g.restore();
+      return sprite;
+    })();
+    // ---- 生成树的几何 ----
+    const brng = mulberry32(20251225);
+    const br = (a: number, b: number) => a + (b - a) * brng();
+    const branches: Branch[] = [];
+    for (let k = 0; k < TIERS; k++) {
+      const f = k / (TIERS - 1);
+      const yk = 46 + Math.pow(f, 0.94) * (TREE_H - 76);
+      const rk = coneR(yk);
+      const count = Math.round(14 - 5 * f);
+      const tierOffset = k * 2.39996 + br(-0.2, 0.2);
+      for (let ring = 0; ring < 2; ring++) {
+        const ringLen = ring === 0 ? 1 : 0.56;
+        for (let i = 0; i < count; i++) {
+          const theta = tierOffset + (i + ring * 0.5) * (TAU / count) + br(-0.16, 0.16);
+          const r0 = ring === 0 ? 2 : 3;
+          const r1 = Math.max(6, rk * ringLen * br(0.88, 1.06) + (ring === 0 ? br(2, 9) : 0));
+          const droopBase = (12 + 20 * (1 - f)) * (ring === 0 ? 1 : 0.68);
+          const droop = droopBase * br(0.68, 1.18);
+          const y0 = yk + br(-4, 4) + (ring === 1 ? 6 : 0);
+          branches.push({
+            c: Math.cos(theta),
+            s: Math.sin(theta),
+            r0,
+            r1,
+            y0,
+            y1: y0 - droop,
+            len: Math.hypot(r1 - r0, droop),
+            sprite: Math.floor(brng() * boughs.length),
+            flip: brng() < 0.5,
+            wide: br(1.1, 1.34),
+            tier: k,
+            snowBias: br(0.82, 1.15) * (ring === 0 ? 1 : 0.78),
+          });
+        }
+      }
+    }
+
+    const coreTiers = Array.from({ length: TIERS + 1 }, (_, k) => {
+      const f = Math.min(1, k / TIERS);
+      const yk = 46 + Math.pow(f, 0.94) * (TREE_H - 76);
+      const ringR = coneR(yk) * 0.72 + 2;
+      const persp = FOCAL / (FOCAL - (yk - 4) * SIN_P);
+      return {
+        y: yk - 4,
+        persp,
+        rx: Math.max(7, ringR),
+        ry: ringR * SIN_P * 0.36 + (23 - f * 8) * COS_P,
+      };
+    });
+
+    const lrng = mulberry32(20251226);
+    const lr = (a: number, b: number) => a + (b - a) * lrng();
+    const LIGHT_RGBS: RGB[] = [
+      [255, 244, 216],
+      [255, 208, 128],
+      [236, 246, 255],
+      [255, 170, 80],
+      [255, 96, 86],
+      [150, 255, 190],
+    ];
+    const LIGHT_WEIGHTS = [0.44, 0.3, 0.1, 0.08, 0.05, 0.03];
+    function pickLightRgb(): RGB {
+      let x = lrng();
+      for (let i = 0; i < LIGHT_WEIGHTS.length; i++) {
+        x -= LIGHT_WEIGHTS[i];
+        if (x <= 0) return LIGHT_RGBS[i];
+      }
+      return LIGHT_RGBS[0];
+    }
+
+    // 外层灯串：沿绕树下降的螺旋线松散、随机地散落（不画实线）
+    const SPIRAL_TURNS = 4.6;
+    const SPIRAL_TOP = 0.93;
+    const SPIRAL_BOTTOM = 0.045;
+    const SPIRAL_OFFSET = 0.7;
+    const SPIRAL_STEPS = 1500;
+    type SpiralPoint = { c: number; s: number; r: number; y: number };
+    const spiralSamples: SpiralPoint[] = [];
+    const spiralArc: number[] = [];
+    {
+      let prev: { x: number; y: number; z: number } | null = null;
+      let acc = 0;
+      for (let i = 0; i <= SPIRAL_STEPS; i++) {
+        const u = i / SPIRAL_STEPS;
+        const y = (SPIRAL_TOP - u * (SPIRAL_TOP - SPIRAL_BOTTOM)) * TREE_H;
+        const theta = SPIRAL_OFFSET + u * SPIRAL_TURNS * TAU;
+        const r = coneR(y) * 1.0 + 1.5;
+        const c = Math.cos(theta);
+        const s = Math.sin(theta);
+        const p = { x: c * r, y, z: s * r };
+        if (prev) acc += Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z);
+        spiralSamples.push({ c, s, r, y });
+        spiralArc.push(acc);
+        prev = p;
+      }
+    }
+    const spiralTotal = spiralArc[spiralArc.length - 1];
+    function spiralAt(frac: number): SpiralPoint {
+      const target = clamp(frac, 0, 1) * spiralTotal;
+      let lo = 0;
+      let hi = spiralArc.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (spiralArc[mid] < target) lo = mid + 1;
+        else hi = mid;
+      }
+      const i = Math.max(1, lo);
+      const a = spiralArc[i - 1];
+      const b = spiralArc[i];
+      const t = b > a ? (target - a) / (b - a) : 0;
+      const p0 = spiralSamples[i - 1];
+      const p1 = spiralSamples[i];
+      const c = p0.c + (p1.c - p0.c) * t;
+      const s = p0.s + (p1.s - p0.s) * t;
+      const inv = 1 / (Math.hypot(c, s) || 1);
+      return {
+        c: c * inv,
+        s: s * inv,
+        r: p0.r + (p1.r - p0.r) * t,
+        y: p0.y + (p1.y - p0.y) * t,
+      };
+    }
+
+    const lights: Light[] = [];
+    function addLight(theta: number, r: number, y: number, rgb: RGB, size: number, alpha: number, sparkle: boolean, soft: boolean) {
+      lights.push({
+        c: Math.cos(theta),
+        s: Math.sin(theta),
+        r,
+        y,
+        rgb,
+        size,
+        alpha,
+        phase: lrng() * TAU,
+        speed: lr(0.8, 2.6),
+        sparkle,
+        soft,
+        px: 0,
+        py: 0,
+        persp: 1,
+        depth: 0,
+        zr: 0,
+        depthCam: 0,
+      });
+    }
+
+    // 灯珠近似沿螺旋线排布，每个点带适度随机偏移，形成松散的散步感
+    const SPIRAL_BEADS = 520;
+    for (let i = 0; i < SPIRAL_BEADS; i++) {
+      const frac = (i + lr(-0.5, 0.8)) / SPIRAL_BEADS;
+      const p = spiralAt(frac);
+      const theta = Math.atan2(p.s, p.c) + lr(-0.075, 0.075);
+      const r = p.r + lr(-7, 10);
+      const y = p.y + lr(-9, 9);
+      const rgb: RGB = lrng() < 0.82 ? (lrng() < 0.62 ? [255, 244, 216] : [255, 206, 120]) : pickLightRgb();
+      addLight(theta, r, y, rgb, lr(1.9, 4.8), lr(0.62, 0.98), lrng() < 0.05, false);
+    }
+
+    // 沿螺旋线松散分布的柔和光晕
+    for (let i = 0; i < 50; i++) {
+      const p = spiralAt(lr(0.005, 0.995));
+      addLight(
+        Math.atan2(p.s, p.c) + lr(-0.09, 0.09),
+        p.r + lr(-6, 9),
+        p.y + lr(-8, 8),
+        lrng() < 0.78 ? [255, 226, 162] : [214, 236, 255],
+        lr(9, 18),
+        lr(0.09, 0.22),
+        false,
+        true
+      );
+    }
+
+    // 沿螺旋线松散分布的四芒星闪光
+    for (let i = 0; i < 86; i++) {
+      const p = spiralAt(lr(0.005, 0.995));
+      addLight(
+        Math.atan2(p.s, p.c) + lr(-0.085, 0.085),
+        p.r + lr(-6, 8),
+        p.y + lr(-8, 8),
+        lrng() < 0.55 ? [255, 248, 226] : [255, 214, 138],
+        lr(4.5, 8.8),
+        lr(0.42, 0.82),
+        true,
+        false
+      );
+    }
+
+    const orng = mulberry32(20251227);
+    const or = (a: number, b: number) => a + (b - a) * orng();
+    const ornaments: Ornament[] = [];
+    for (let i = 0; i < 26; i++) {
+      const y = (0.08 + orng() * 0.72) * TREE_H;
+      const theta = orng() * TAU;
+      const r = coneR(y) * or(0.83, 0.95);
+      ornaments.push({
+        c: Math.cos(theta),
+        s: Math.sin(theta),
+        r,
+        y,
+        size: or(7, 10.2),
+        sprite: Math.floor(orng() * ornamentSprites.length),
+        phase: orng() * TAU,
+        snowBias: or(0.72, 1.08),
+        px: 0,
+        py: 0,
+        persp: 1,
+        depth: 0,
+        zr: 0,
+        depthCam: 0,
+        d: 0,
+      });
+    }
+
+    const srng = mulberry32(121225);
+    const skyStars: SkyStar[] = Array.from({ length: 170 }, () => ({
+      nx: srng(),
+      ny: srng(),
+      size: 1 + srng() * 2.6,
+      phase: srng() * TAU,
+      speed: 0.5 + srng() * 1.8,
+      big: srng() < 0.08,
+    }));
+
+    const frng = mulberry32(122525);
+    const snow: Snowflake[] = Array.from({ length: 210 }, () => {
+      const depth = Math.pow(frng(), 1.6);
+      return {
+        nx: frng(),
+        ny: frng(),
+        depth,
+        size: 2 + depth * 4.6 + frng() * 1.4,
+        speed: 18 + depth * 58,
+        sway: 6 + depth * 26,
+        phase: frng() * TAU,
+        alpha: 0.35 + depth * 0.55,
+        gz: (frng() - 0.45) * 800,
+      };
+    });
+
+    // ---- 三维地面雪堆（极坐标高度场） ----
+    const G_RINGS = 48;
+    const G_SECTORS = 192;
+    const G_INNER = 14;
+    const G_OUTER = 480;
+    const snowOuterRadius = (theta: number) =>
+      G_OUTER * (0.8 + 0.12 * Math.sin(theta * 3 + 0.7) + 0.07 * Math.sin(theta * 5 + 2.1));
+    const snowSectorCos = new Float32Array(G_SECTORS);
+    const snowSectorSin = new Float32Array(G_SECTORS);
+    const snowSectorOuterR = new Float32Array(G_SECTORS);
+    for (let j = 0; j < G_SECTORS; j++) {
+      const theta = (j / G_SECTORS) * TAU;
+      snowSectorCos[j] = Math.cos(theta);
+      snowSectorSin[j] = Math.sin(theta);
+      snowSectorOuterR[j] = snowOuterRadius(theta);
+    }
+    const SNOW_CELLS = (G_RINGS + 1) * G_SECTORS;
+    const snowHeights = new Float32Array(SNOW_CELLS);
+    const snowHeightsNext = new Float32Array(SNOW_CELLS);
+    const snowTrail = new Float32Array(SNOW_CELLS);
+    const snowTrailNext = new Float32Array(SNOW_CELLS);
+    const TRAIL_MAX = 15;
+    const TRAIL_RECOVERY = 0.03;
+    const TRAIL_DIFFUSION = 0.35;
+    const TRAIL_BRUSH: [number, number, number][] = [
+      [0, 0, 3.4],
+      [9, 0, 2.2],
+      [-9, 0, 2.2],
+      [0, 9, 2.2],
+      [0, -9, 2.2],
+      [4.5, 4.5, 1.4],
+      [-4.5, 4.5, 1.4],
+      [4.5, -4.5, 1.4],
+      [-4.5, -4.5, 1.4],
+    ];
+    let trailActive = false;
+    function splatPolar(field: Float32Array, wx: number, wz: number, amount: number, max = Infinity) {
+      const r = Math.hypot(wx, wz);
+      if (r < 1) return;
+      const rr = clamp(r, G_INNER, G_OUTER);
+      const ri = ((rr - G_INNER) / (G_OUTER - G_INNER)) * G_RINGS;
+      let theta = Math.atan2(wz, wx);
+      if (theta < 0) theta += TAU;
+      const sj = (theta / TAU) * G_SECTORS;
+      const i0 = Math.min(G_RINGS - 1, Math.floor(ri));
+      const i1 = i0 + 1;
+      const ti = ri - i0;
+      const jf = Math.floor(sj);
+      const j0 = ((jf % G_SECTORS) + G_SECTORS) % G_SECTORS;
+      const j1 = (j0 + 1) % G_SECTORS;
+      const tj = sj - jf;
+      const a = i0 * G_SECTORS + j0;
+      const b = i0 * G_SECTORS + j1;
+      const c = i1 * G_SECTORS + j0;
+      const d = i1 * G_SECTORS + j1;
+      field[a] = Math.min(max, field[a] + amount * (1 - ti) * (1 - tj));
+      field[b] = Math.min(max, field[b] + amount * (1 - ti) * tj);
+      field[c] = Math.min(max, field[c] + amount * ti * (1 - tj));
+      field[d] = Math.min(max, field[d] + amount * ti * tj);
+    }
+    function diffusePolar(
+      field: Float32Array,
+      next: Float32Array,
+      dt: number,
+      rate: number,
+      max = Infinity,
+      decay = 1
+    ) {
+      const mix = 1 - Math.exp(-rate * dt);
+      let peak = 0;
+      for (let i = 0; i <= G_RINGS; i++) {
+        for (let j = 0; j < G_SECTORS; j++) {
+          const idx = i * G_SECTORS + j;
+          const h = field[idx];
+          let sum = 0;
+          let n = 0;
+          if (i > 0) {
+            sum += field[(i - 1) * G_SECTORS + j];
+            n++;
+          }
+          if (i < G_RINGS) {
+            sum += field[(i + 1) * G_SECTORS + j];
+            n++;
+          }
+          const jm = (j + G_SECTORS - 1) % G_SECTORS;
+          const jp = (j + 1) % G_SECTORS;
+          sum += field[i * G_SECTORS + jm] + field[i * G_SECTORS + jp];
+          n += 2;
+          let v = (h + (sum / n - h) * mix) * decay;
+          if (v < 0) v = 0;
+          if (v > max) v = max;
+          next[idx] = v;
+          if (v > peak) peak = v;
+        }
+      }
+      field.set(next);
+      return peak;
+    }
+
+    // ---- 积雪累积状态 ----
+    const tierHits = new Float32Array(TIERS);
+    const tierDenom = Array.from({ length: TIERS }, (_, k) => {
+      const f = k / (TIERS - 1);
+      const yk = 46 + Math.pow(f, 0.94) * (TREE_H - 76);
+      return Math.max(0.9, 12 * (coneR(yk) / TREE_R));
+    });
+    const tierSnow = new Float32Array(TIERS);
+    let groundHits = 0;
+    let groundSnow = 0;
+    let ornamentSnow = 0;
+
+    // ---- 布局与绘制状态 ----
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+    let cx = 0;
+    let groundY = 0;
+    let viewScale = 1;
+    let bgGradient: CanvasGradient | null = null;
+    let haloGradient: CanvasGradient | null = null;
+    let coreGradient: CanvasGradient | null = null;
+    let snowField: CanvasGradient | null = null;
+    let groundCool: CanvasGradient | null = null;
+    let groundWarm: CanvasGradient | null = null;
+    let trunkGradient: CanvasGradient | null = null;
+    let vignette: CanvasGradient | null = null;
+
+    function layout() {
+      const wide = width >= 1024 && width / height > 1.05;
+      cx = width * (wide ? 0.42 : 0.5);
+      groundY = height * (wide ? 0.8 : 0.85);
+      viewScale = wide
+        ? Math.min((height * 0.73) / 520, (width * 0.58) / 430)
+        : Math.min((height * 0.62) / 520, (width * 0.84) / 430);
+
+      bgGradient = ctx!.createRadialGradient(cx, groundY - 240 * COS_P * viewScale, 30, cx, groundY - 230 * COS_P * viewScale, Math.max(width, height) * 0.9);
+      bgGradient.addColorStop(0, 'rgb(14, 38, 78)');
+      bgGradient.addColorStop(0.36, 'rgb(8, 22, 50)');
+      bgGradient.addColorStop(0.72, 'rgb(3, 9, 24)');
+      bgGradient.addColorStop(1, 'rgb(1, 3, 10)');
+
+      haloGradient = ctx!.createRadialGradient(cx, groundY - 240 * COS_P * viewScale, 0, cx, groundY - 240 * COS_P * viewScale, 360 * viewScale);
+      haloGradient.addColorStop(0, 'rgba(46, 110, 190, 0.26)');
+      haloGradient.addColorStop(0.55, 'rgba(26, 66, 132, 0.09)');
+      haloGradient.addColorStop(1, 'rgba(20, 50, 110, 0)');
+
+      coreGradient = ctx!.createLinearGradient(0, groundY - 445 * COS_P * viewScale, 0, groundY - 20 * viewScale);
+      coreGradient.addColorStop(0, 'rgb(16, 70, 42)');
+      coreGradient.addColorStop(0.45, 'rgb(10, 54, 32)');
+      coreGradient.addColorStop(1, 'rgb(4, 29, 18)');
+
+      // 俯视时雪地是一个透视椭圆，纵向按 sin(俯仰角) 压扁
+      snowField = ctx!.createRadialGradient(0, 0, 0, 0, 0, 660 * viewScale);
+      snowField.addColorStop(0, 'rgba(120, 160, 235, 0.22)');
+      snowField.addColorStop(0.45, 'rgba(62, 98, 180, 0.1)');
+      snowField.addColorStop(1, 'rgba(24, 48, 110, 0)');
+
+      groundCool = ctx!.createRadialGradient(0, 0, 0, 0, 0, 350 * viewScale);
+      groundCool.addColorStop(0, 'rgba(175, 208, 255, 0.32)');
+      groundCool.addColorStop(0.45, 'rgba(80, 120, 215, 0.14)');
+      groundCool.addColorStop(1, 'rgba(20, 40, 100, 0)');
+
+      groundWarm = ctx!.createRadialGradient(0, 0, 0, 0, 0, 200 * viewScale);
+      groundWarm.addColorStop(0, 'rgba(255, 232, 178, 0.26)');
+      groundWarm.addColorStop(0.5, 'rgba(120, 190, 160, 0.08)');
+      groundWarm.addColorStop(1, 'rgba(60, 120, 110, 0)');
+
+      trunkGradient = ctx!.createLinearGradient(cx - 12 * viewScale, 0, cx + 12 * viewScale, 0);
+      trunkGradient.addColorStop(0, 'rgb(36, 20, 12)');
+      trunkGradient.addColorStop(0.45, 'rgb(92, 58, 34)');
+      trunkGradient.addColorStop(0.7, 'rgb(64, 38, 22)');
+      trunkGradient.addColorStop(1, 'rgb(26, 14, 9)');
+
+      vignette = ctx!.createRadialGradient(
+        width / 2,
+        height / 2,
+        Math.min(width, height) * 0.3,
+        width / 2,
+        height / 2,
+        Math.max(width, height) * 0.78
+      );
+      vignette.addColorStop(0, 'rgba(0,0,0,0)');
+      vignette.addColorStop(1, 'rgba(0,0,0,0.62)');
+    }
+
+    let rotation = 0.55;
+    let velocity = 0;
+    let dragging = false;
+    let lastX = 0;
+    let trailPrev: Pt | null = null;
+    let lastMoveAt = 0;
+    let time = 0;
+    let lastFrame = 0;
+    let rafId = 0;
+    let inView = true;
+
+    function project3D(cR: number, sR: number, r: number, y: number, out: Projected): Projected {
+      const zr = r * sR;
+      const depthCam = zr * COS_P + y * SIN_P;
+      const persp = FOCAL / (FOCAL - depthCam);
+      const up = y * COS_P - zr * SIN_P;
+      out.px = cx + r * cR * persp * viewScale;
+      out.py = groundY - up * persp * viewScale;
+      out.persp = persp;
+      out.depth = clamp(0.5 + 0.5 * (zr / TREE_R), 0, 1);
+      out.zr = zr;
+      out.depthCam = depthCam;
+      return out;
+    }
+
+    function projectScene(cosR: number, sinR: number) {
+      for (const l of lights) {
+        const cR = l.c * cosR - l.s * sinR;
+        const sR = l.s * cosR + l.c * sinR;
+        project3D(cR, sR, l.r, l.y, l);
+      }
+      for (const o of ornaments) {
+        const cR = o.c * cosR - o.s * sinR;
+        const sR = o.s * cosR + o.c * sinR;
+        project3D(cR, sR, o.r, o.y, o);
+        o.d = o.size * 2 * o.persp * viewScale;
+      }
+    }
+
+    function drawSkyStars() {
+      for (const star of skyStars) {
+        const x = star.nx * width;
+        const y = star.ny * height * 0.86;
+        const twinkle = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(time * star.speed + star.phase));
+        const d = star.size * (star.big ? 7 : 2.4);
+        ctx!.globalAlpha = twinkle * (star.big ? 0.75 : 0.7);
+        ctx!.drawImage(star.big ? sparkleSprite : crispSnowSprite, x - d / 2, y - d / 2, d, d);
+      }
+    }
+
+    function fillGroundDisc(gradient: CanvasGradient, radius: number, offsetY: number) {
+      const s = viewScale;
+      ctx!.save();
+      ctx!.translate(cx, groundY + offsetY * s);
+      ctx!.scale(1, SIN_P);
+      ctx!.globalAlpha = 1;
+      ctx!.fillStyle = gradient;
+      ctx!.beginPath();
+      ctx!.arc(0, 0, radius * s, 0, TAU);
+      ctx!.fill();
+      ctx!.restore();
+    }
+
+    function drawGround() {
+      // 俯视雪原、树下冷色反光、树下暖光
+      fillGroundDisc(snowField!, 660, 24);
+      fillGroundDisc(groundCool!, 350, 12);
+      fillGroundDisc(groundWarm!, 200, 16);
+    }
+
+    const snowGroundCanvas = document.createElement('canvas');
+    const snowGroundCtx = snowGroundCanvas.getContext('2d');
+    const snowMaskCanvas = document.createElement('canvas');
+    const SNOW_GROUND_RES = 0.7;
+    const SNOW_MASK_RES = 0.35;
+    const SNOW_EDGE_FADE = 0.22;
+    let snowMaskBuilt = false;
+    let snowGroundRendered = false;
+    let snowGroundDirty = true;
+    let snowGroundLastTime = -1;
+
+    function screenToGround(sx: number, sy: number): Pt | null {
+      const s = viewScale;
+      const k = (sy - groundY) / (SIN_P * FOCAL * s);
+      const denom = 1 + k * COS_P;
+      if (denom <= 0.05) return null;
+      const wz = (k * FOCAL) / denom;
+      const perspDen = FOCAL - wz * COS_P;
+      if (perspDen <= 1) return null;
+      const wx = (sx - cx) / ((FOCAL / perspDen) * s);
+      const r = Math.hypot(wx, wz);
+      const outerR = snowOuterRadius(Math.atan2(wz, wx));
+      if (r >= outerR * 0.96) return null;
+      return { x: wx, y: wz };
+    }
+
+    function paintTrail(x0: number, y0: number, x1: number, y1: number) {
+      const dist = Math.hypot(x1 - x0, y1 - y0);
+      if (dist < 0.5) return;
+      const steps = Math.max(1, Math.ceil(dist / 6));
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        const p = screenToGround(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+        if (!p) continue;
+        for (const [ox, oz, amount] of TRAIL_BRUSH) {
+          splatPolar(snowTrail, p.x + ox, p.y + oz, amount, TRAIL_MAX);
+        }
+        trailActive = true;
+        snowGroundDirty = true;
+      }
+    }
+
+    function buildSnowMask() {
+      const mw = Math.max(1, Math.round(canvas.width * SNOW_MASK_RES));
+      const mh = Math.max(1, Math.round(canvas.height * SNOW_MASK_RES));
+      snowMaskCanvas.width = mw;
+      snowMaskCanvas.height = mh;
+      const mctx = snowMaskCanvas.getContext('2d');
+      if (!mctx) return;
+      const img = mctx.createImageData(mw, mh);
+      const data = img.data;
+      const s = viewScale;
+      const pxScale = dpr * SNOW_MASK_RES;
+      for (let iy = 0; iy < mh; iy++) {
+        const cssY = (iy + 0.5) / pxScale;
+        const dy = cssY - groundY;
+        const k = dy / (SIN_P * FOCAL * s);
+        const denom = 1 + k * COS_P;
+        for (let ix = 0; ix < mw; ix++) {
+          const o = (iy * mw + ix) * 4;
+          data[o] = 255;
+          data[o + 1] = 255;
+          data[o + 2] = 255;
+          if (denom <= 0.05) continue;
+          const wz = (k * FOCAL) / denom;
+          const perspDen = FOCAL - wz * COS_P;
+          if (perspDen <= 1) continue;
+          const persp = FOCAL / perspDen;
+          const cssX = (ix + 0.5) / pxScale;
+          const wx = (cssX - cx) / (persp * s);
+          const r = Math.hypot(wx, wz);
+          const theta = Math.atan2(wz, wx);
+          const outerR = snowOuterRadius(theta);
+          if (r >= outerR) continue;
+          data[o + 3] = Math.round(smoothstep01((outerR - r) / (outerR * SNOW_EDGE_FADE)) * 255);
+        }
+      }
+      mctx.putImageData(img, 0, 0);
+      snowMaskBuilt = true;
+    }
+
+    function renderSnowGround() {
+      const g = snowGroundCtx;
+      if (!g) return;
+      const s = viewScale;
+      const cols = G_SECTORS;
+      const ringCount = G_RINGS + 1;
+      const total = ringCount * cols;
+      const vpx = new Float32Array(total);
+      const vpy = new Float32Array(total);
+      const vh = new Float32Array(total);
+      const vTrail = new Float32Array(total);
+      const vwx = new Float32Array(total);
+      const vwz = new Float32Array(total);
+      const gs = groundSnow;
+      const cover = clamp(gs * 2.4, 0, 1);
+
+      g.setTransform(dpr * SNOW_GROUND_RES, 0, 0, dpr * SNOW_GROUND_RES, 0, 0);
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = 1;
+      g.clearRect(0, 0, width, height);
+
+      for (let i = 0; i < ringCount; i++) {
+        for (let j = 0; j < cols; j++) {
+          const idx = i * cols + j;
+          const outerR = snowSectorOuterR[j];
+          const r = G_INNER + (i / G_RINGS) * (outerR - G_INNER);
+          const fadeSmooth = smoothstep01((outerR - r) / (outerR * SNOW_EDGE_FADE));
+          const dome = 0.2 + 0.8 * Math.pow(1 - r / outerR, 1.35);
+          const wx = snowSectorCos[j] * r;
+          const wz = snowSectorSin[j] * r;
+          const undulate =
+            0.86 + 0.14 * Math.sin(wx * 0.035 + wz * 0.028) + 0.08 * Math.sin(wx * 0.011 - wz * 0.05);
+          const base = gs * 13 * dome * undulate;
+          const drift = snowHeights[idx] * 0.95;
+          const thickness = base + drift;
+          const dent = Math.min(snowTrail[idx], thickness * 0.75) * fadeSmooth;
+          const h = Math.max(0, thickness * fadeSmooth - dent);
+          const depthCam = wz * COS_P + h * SIN_P;
+          const persp = FOCAL / (FOCAL - depthCam);
+          const up = h * COS_P - wz * SIN_P;
+          vpx[idx] = cx + wx * persp * s;
+          vpy[idx] = groundY - up * persp * s;
+          vh[idx] = h;
+          vTrail[idx] = dent;
+          vwx[idx] = wx;
+          vwz[idx] = wz;
+        }
+      }
+
+      type Quad = { i00: number; i10: number; i11: number; i01: number; z: number; fill: string };
+      const quads: Quad[] = [];
+      for (let i = 0; i < G_RINGS; i++) {
+        for (let j = 0; j < cols; j++) {
+          const j1 = (j + 1) % cols;
+          const i00 = i * cols + j;
+          const i10 = (i + 1) * cols + j;
+          const i11 = (i + 1) * cols + j1;
+          const i01 = i * cols + j1;
+
+          const ax = vwx[i10] - vwx[i00];
+          const ay = vh[i10] - vh[i00];
+          const az = vwz[i10] - vwz[i00];
+          const bx = vwx[i01] - vwx[i00];
+          const by = vh[i01] - vh[i00];
+          const bz = vwz[i01] - vwz[i00];
+          let nx = ay * bz - az * by;
+          let ny = az * bx - ax * bz;
+          let nz = ax * by - ay * bx;
+          if (ny < 0) {
+            nx = -nx;
+            ny = -ny;
+            nz = -nz;
+          }
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          nx /= nl;
+          ny /= nl;
+          nz /= nl;
+
+          const lit = Math.max(0, nx * -0.35 + ny * 0.82 + nz * 0.45);
+          const rMid = Math.hypot((vwx[i00] + vwx[i11]) * 0.5, (vwz[i00] + vwz[i11]) * 0.5);
+          const centerness = 1 - clamp(rMid / G_OUTER, 0, 1);
+          const hMid = (vh[i00] + vh[i11]) * 0.5;
+          const hNorm = clamp(hMid / 26, 0, 1);
+          const grain = 0.035 * Math.sin(vwx[i00] * 0.11 + vwz[i00] * 0.09);
+          const trackMid = (vTrail[i00] + vTrail[i10] + vTrail[i11] + vTrail[i01]) * 0.25;
+          const trackShade = clamp(trackMid / 7, 0, 1) * 0.08;
+          const bright = clamp(0.2 + 0.54 * lit + 0.25 * hNorm + 0.08 * centerness + grain - trackShade, 0, 1);
+          const warm = centerness * 0.12;
+          const rr = Math.round(82 + 168 * bright + 14 * warm);
+          const gg = Math.round(112 + 146 * bright + 8 * warm);
+          const bb = Math.round(166 + 88 * bright - 4 * warm);
+          quads.push({
+            i00,
+            i10,
+            i11,
+            i01,
+            z: (vwz[i00] + vwz[i11]) * 0.5,
+            fill: `rgb(${rr},${gg},${bb})`,
+          });
+        }
+      }
+      quads.sort((a, b) => a.z - b.z);
+
+      g.save();
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = 1;
+      g.lineJoin = 'round';
+      g.lineWidth = 1;
+      for (const q of quads) {
+        g.fillStyle = q.fill;
+        g.strokeStyle = q.fill;
+        g.beginPath();
+        g.moveTo(vpx[q.i00], vpy[q.i00]);
+        g.lineTo(vpx[q.i10], vpy[q.i10]);
+        g.lineTo(vpx[q.i11], vpy[q.i11]);
+        g.lineTo(vpx[q.i01], vpy[q.i01]);
+        g.closePath();
+        g.fill();
+        g.stroke();
+      }
+
+      if (!snowMaskBuilt) buildSnowMask();
+      g.globalCompositeOperation = 'destination-in';
+      g.globalAlpha = cover;
+      g.imageSmoothingEnabled = true;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.drawImage(snowMaskCanvas, 0, 0, snowGroundCanvas.width, snowGroundCanvas.height);
+      g.restore();
+
+      snowGroundRendered = true;
+      snowGroundDirty = false;
+      snowGroundLastTime = time;
+    }
+
+    function drawSnowGround3D() {
+      if (!snowGroundCtx) return;
+      if (groundSnow <= 0.003 && groundHits === 0) return;
+      const interval = dragging && trailActive ? 0.07 : 0.18;
+      if (snowGroundDirty && (time - snowGroundLastTime > interval || !snowGroundRendered)) renderSnowGround();
+      if (!snowGroundRendered) return;
+      ctx!.save();
+      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx!.globalCompositeOperation = 'source-over';
+      ctx!.globalAlpha = 1;
+      ctx!.imageSmoothingEnabled = true;
+      ctx!.imageSmoothingQuality = 'high';
+      ctx!.drawImage(snowGroundCanvas, 0, 0, width, height);
+      ctx!.restore();
+    }
+
+    function drawTrunk() {
+      const s = viewScale;
+      ctx!.globalCompositeOperation = 'source-over';
+      ctx!.globalAlpha = 1;
+      ctx!.fillStyle = trunkGradient!;
+      ctx!.beginPath();
+      ctx!.moveTo(cx - 6 * s, groundY - 58 * COS_P * s);
+      ctx!.lineTo(cx + 6 * s, groundY - 58 * COS_P * s);
+      ctx!.lineTo(cx + 16 * s, groundY + 10 * s);
+      ctx!.lineTo(cx - 16 * s, groundY + 10 * s);
+      ctx!.closePath();
+      ctx!.fill();
+
+      ctx!.strokeStyle = 'rgba(18, 9, 5, 0.45)';
+      ctx!.lineWidth = 1.2 * s;
+      for (const offset of [-6, 0, 7]) {
+        ctx!.beginPath();
+        ctx!.moveTo(cx + offset * s, groundY - 44 * COS_P * s);
+        ctx!.lineTo(cx + offset * 1.5 * s, groundY + 2 * s);
+        ctx!.stroke();
+      }
+    }
+
+    function drawCore() {
+      ctx!.globalCompositeOperation = 'source-over';
+      ctx!.globalAlpha = 1;
+      ctx!.fillStyle = coreGradient!;
+      for (const tier of coreTiers) {
+        ctx!.beginPath();
+        ctx!.ellipse(
+          cx,
+          groundY - tier.y * COS_P * tier.persp * viewScale,
+          tier.rx * tier.persp * viewScale,
+          tier.ry * tier.persp * viewScale,
+          0,
+          0,
+          TAU
+        );
+        ctx!.fill();
+      }
+    }
+
+    function drawBranches(cosR: number, sinR: number) {
+      const projected: ProjectedBranch[] = [];
+      const tmp0: Projected = { px: 0, py: 0, persp: 1, depth: 0, zr: 0, depthCam: 0 };
+      const tmp1: Projected = { px: 0, py: 0, persp: 1, depth: 0, zr: 0, depthCam: 0 };
+      for (const b of branches) {
+        const cR = b.c * cosR - b.s * sinR;
+        const sR = b.s * cosR + b.c * sinR;
+        const p0 = project3D(cR, sR, b.r0, b.y0, tmp0);
+        const p1 = project3D(cR, sR, b.r1, b.y1, tmp1);
+        projected.push({
+          ...b,
+          sx0: p0.px,
+          sy0: p0.py,
+          sx1: p1.px,
+          sy1: p1.py,
+          lenPx: Math.hypot(p1.px - p0.px, p1.py - p0.py),
+          base: (b.len * ((p0.persp + p1.persp) * 0.5) * viewScale) / SPRITE_W,
+          depth: clamp((((p0.zr + p1.zr) * 0.5) + TREE_R) / (TREE_R * 2), 0, 1),
+          sortKey: (p0.depthCam + p1.depthCam) * 0.5,
+        });
+      }
+      projected.sort((a, b) => a.sortKey - b.sortKey);
+
+      for (const b of projected) {
+        const dist = b.lenPx;
+        const sx = Math.max(dist, b.base * SPRITE_W * 0.2) / SPRITE_W;
+        const sy = b.base * b.wide;
+        if (sx < 0.001 || sy < 0.001) continue;
+        ctx!.save();
+        ctx!.translate(b.sx0, b.sy0);
+        ctx!.rotate(Math.atan2(b.sy1 - b.sy0, b.sx1 - b.sx0));
+        ctx!.scale(sx, b.flip ? -sy : sy);
+        ctx!.globalAlpha = 0.74 + 0.26 * b.depth;
+        const sprites = boughs[b.sprite];
+        ctx!.drawImage(sprites.green, -6, -SPRITE_ROOT_Y, SPRITE_W, SPRITE_H);
+        const snowAlpha = clamp(tierSnow[b.tier] * b.snowBias * 0.86, 0, 0.82);
+        if (snowAlpha > 0.02) {
+          ctx!.globalAlpha = snowAlpha;
+          ctx!.drawImage(sprites.snow, -6, -SPRITE_ROOT_Y, SPRITE_W, SPRITE_H);
+        }
+        ctx!.restore();
+      }
+    }
+
+    function drawLights(nearPass: boolean) {
+      ctx!.globalCompositeOperation = 'lighter';
+      for (const l of lights) {
+        if (l.zr >= 0 !== nearPass) continue;
+        const flicker = 0.62 + 0.38 * Math.sin(time * l.speed + l.phase);
+        let drawSize: number;
+        let sprite: HTMLCanvasElement;
+        if (l.soft) {
+          drawSize = l.size * 2.6 * l.persp * viewScale;
+          sprite = glowSprite(l.rgb, true);
+        } else if (l.sparkle) {
+          drawSize = l.size * 4.6 * l.persp * viewScale;
+          sprite = sparkleSprite;
+        } else {
+          drawSize = l.size * 3.8 * l.persp * viewScale;
+          sprite = glowSprite(l.rgb, false);
+        }
+        ctx!.globalAlpha = Math.min(1, l.alpha * (0.55 + 0.45 * l.depth) * flicker);
+        ctx!.drawImage(sprite, l.px - drawSize / 2, l.py - drawSize / 2, drawSize, drawSize);
+      }
+      ctx!.globalCompositeOperation = 'source-over';
+    }
+
+    function drawOrnaments(nearPass: boolean) {
+      if (nearPass) {
+        ctx!.globalCompositeOperation = 'lighter';
+        for (const o of ornaments) {
+          if (o.zr < 0) continue;
+          const glowD = o.d * 2.6;
+          const flick = 0.72 + 0.28 * Math.sin(time * 1.3 + o.phase);
+          ctx!.globalAlpha = 0.2 * o.depth * flick;
+          ctx!.drawImage(ornamentGlows[o.sprite], o.px - glowD / 2, o.py - glowD / 2, glowD, glowD);
+        }
+        ctx!.globalCompositeOperation = 'source-over';
+      }
+
+      for (const o of ornaments) {
+        if (o.zr >= 0 !== nearPass) continue;
+        ctx!.globalAlpha = nearPass ? 0.9 + 0.1 * o.depth : 0.55 + 0.25 * o.depth;
+        ctx!.drawImage(ornamentSprites[o.sprite], o.px - o.d / 2, o.py - o.d / 2, o.d, o.d);
+        if (ornamentSnow > 0.02) {
+          const capW = o.d * 0.7;
+          const capH = o.d * 0.32;
+          ctx!.globalAlpha = clamp(ornamentSnow * o.snowBias, 0, 0.95) * (nearPass ? 1 : 0.6);
+          ctx!.drawImage(snowCapSprite, o.px - capW / 2, o.py - o.d * 0.43, capW, capH);
+        }
+      }
+      ctx!.globalAlpha = 1;
+    }
+
+    function drawStar() {
+      const starX = cx;
+      const persp = FOCAL / (FOCAL - STAR_Y * SIN_P);
+      const starY = groundY - STAR_Y * COS_P * persp * viewScale;
+      const pulse = 0.92 + 0.08 * Math.sin(time * 1.9);
+      const r = 78 * viewScale * pulse * persp;
+      ctx!.globalCompositeOperation = 'lighter';
+      ctx!.globalAlpha = 0.95;
+      ctx!.drawImage(starSprite, starX - r, starY - r, r * 2, r * 2);
+      ctx!.globalCompositeOperation = 'source-over';
+      ctx!.globalAlpha = 1;
+    }
+
+    function drawSnow() {
+      ctx!.globalCompositeOperation = 'source-over';
+      for (const flake of snow) {
+        const x = flake.nx * width + Math.sin(time * 0.7 + flake.phase) * flake.sway;
+        const y = flake.ny * height;
+        const t = 0.72 + 0.28 * Math.sin(time * 1.3 + flake.phase);
+        const soft = flake.depth > 0.72;
+        const d = flake.size * (soft ? 2.4 : 2);
+        ctx!.globalAlpha = Math.min(1, flake.alpha * t * (soft ? 0.55 : 1));
+        ctx!.drawImage(soft ? softSnowSprite : crispSnowSprite, x - d / 2, y - d / 2, d, d);
+      }
+      ctx!.globalAlpha = 1;
+    }
+
+    function draw() {
+      if (!bgGradient) return;
+      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx!.globalCompositeOperation = 'source-over';
+      ctx!.globalAlpha = 1;
+      ctx!.fillStyle = bgGradient;
+      ctx!.fillRect(0, 0, width, height);
+
+      ctx!.globalCompositeOperation = 'lighter';
+      ctx!.fillStyle = haloGradient!;
+      ctx!.fillRect(0, 0, width, height);
+
+      drawSkyStars();
+
+      ctx!.globalCompositeOperation = 'lighter';
+      drawGround();
+
+      drawSnowGround3D();
+
+      ctx!.globalCompositeOperation = 'source-over';
+      drawTrunk();
+      drawCore();
+
+      const cosR = Math.cos(rotation);
+      const sinR = Math.sin(rotation);
+      projectScene(cosR, sinR);
+
+      drawLights(false);
+      ctx!.globalCompositeOperation = 'source-over';
+      drawOrnaments(false);
+
+      drawBranches(cosR, sinR);
+
+      drawLights(true);
+      ctx!.globalCompositeOperation = 'source-over';
+      drawOrnaments(true);
+
+      drawStar();
+      drawSnow();
+
+      ctx!.globalCompositeOperation = 'source-over';
+      ctx!.globalAlpha = 1;
+      ctx!.fillStyle = vignette!;
+      ctx!.fillRect(0, 0, width, height);
+    }
+
+    function frame(now: number) {
+      rafId = requestAnimationFrame(frame);
+      if (lastFrame === 0) lastFrame = now;
+      const dt = Math.min(0.05, (now - lastFrame) / 1000);
+      lastFrame = now;
+
+      if (!reduceMotion) {
+        time += dt;
+        const s = viewScale;
+        const canopyTopY = groundY - (TREE_H - 16) * COS_P * s;
+        const canopyBottomY = groundY + 54 * s;
+        const canopyH = Math.max(1, canopyBottomY - canopyTopY);
+        const canopyBaseHalf = TREE_R * 1.05 * s;
+        for (const flake of snow) {
+          flake.ny += (flake.speed * dt) / height;
+          flake.nx += Math.sin(time * 0.5 + flake.phase) * 0.012 * dt + 0.004 * dt;
+          const sx = flake.nx * width + Math.sin(time * 0.7 + flake.phase) * flake.sway;
+          const sy = flake.ny * height;
+
+          // 落在树冠上的雪花：按落点高度归入对应枝层，逐渐把那一层染白
+          if (sy > canopyTopY && sy < canopyBottomY) {
+            const frac = (sy - canopyTopY) / canopyH;
+            const half = frac * canopyBaseHalf * (0.86 + 0.14 * frac);
+            if (Math.abs(sx - cx) < half) {
+              const tier = clamp(Math.round((1 - frac) * (TIERS - 1)), 0, TIERS - 1);
+              tierHits[tier] += 0.5;
+              flake.ny = -0.03 - Math.random() * 0.05;
+              flake.nx = Math.random();
+              continue;
+            }
+          }
+
+          if (flake.ny > 1.03) {
+            // 落到地面：反投影回三维地平面，在该处堆起一小撮雪
+            const depthCam = flake.gz * COS_P;
+            const persp = FOCAL / (FOCAL - depthCam);
+            let wx = (sx - cx) / (persp * s || 1);
+            let wz = flake.gz;
+            const rad = Math.hypot(wx, wz);
+            if (rad > G_OUTER) {
+              wx *= G_OUTER / rad;
+              wz *= G_OUTER / rad;
+            }
+            splatPolar(snowHeights, wx, wz, 11);
+            groundHits += 0.5;
+            flake.ny = -0.03;
+            flake.nx = Math.random();
+            flake.gz = (Math.random() - 0.45) * 800;
+          }
+          if (flake.nx > 1.04) flake.nx = -0.04;
+        }
+
+        // 雪面高度场缓慢摊平、融合成自然的雪堆
+        if (groundHits > 0) {
+          diffusePolar(snowHeights, snowHeightsNext, dt, 1.8, 34);
+          snowGroundDirty = true;
+        }
+
+        // 雪面被压出的痕迹慢慢摊平、回填，恢复原来的厚度
+        if (trailActive) {
+          const peak = diffusePolar(
+            snowTrail,
+            snowTrailNext,
+            dt,
+            TRAIL_DIFFUSION,
+            Infinity,
+            Math.exp(-TRAIL_RECOVERY * dt)
+          );
+          if (peak < 0.02) {
+            snowTrail.fill(0);
+            trailActive = false;
+          }
+          snowGroundDirty = true;
+        }
+
+        const ease = 1 - Math.exp(-1.4 * dt);
+        let avgTree = 0;
+        for (let k = 0; k < TIERS; k++) {
+          const target = Math.min(0.88, 1 - Math.exp(-tierHits[k] / tierDenom[k]));
+          tierSnow[k] += (target - tierSnow[k]) * ease;
+          avgTree += tierSnow[k];
+        }
+        avgTree /= TIERS;
+        ornamentSnow += (Math.min(0.92, avgTree * 1.08) - ornamentSnow) * ease;
+        groundSnow += (Math.min(0.9, 1 - Math.exp(-groundHits / 120)) - groundSnow) * ease;
+      }
+
+      if (!dragging) {
+        if (Math.abs(velocity) > 0.002) {
+          rotation += velocity * dt;
+          velocity *= Math.pow(0.92, dt * 60);
+        } else {
+          velocity = 0;
+        }
+      }
+
+      draw();
+    }
+
+    function startLoop() {
+      if (rafId) return;
+      lastFrame = 0;
+      rafId = requestAnimationFrame(frame);
+    }
+
+    function stopLoop() {
+      if (!rafId) return;
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+
+    function syncLoop() {
+      if (inView && !document.hidden) startLoop();
+      else stopLoop();
+    }
+
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      width = Math.max(1, rect.width);
+      height = Math.max(1, rect.height);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      snowGroundCanvas.width = Math.max(1, Math.round(canvas.width * SNOW_GROUND_RES));
+      snowGroundCanvas.height = Math.max(1, Math.round(canvas.height * SNOW_GROUND_RES));
+      snowMaskBuilt = false;
+      snowGroundRendered = false;
+      snowGroundDirty = true;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      layout();
+      draw();
+    }
+
+    canvas.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      dragging = true;
+      lastX = event.clientX;
+      trailPrev = { x: event.offsetX, y: event.offsetY };
+      lastMoveAt = performance.now();
+      velocity = 0;
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // 某些浏览器在指针已离开画布时会拒绝捕获
+      }
+    });
+
+    canvas.addEventListener('pointermove', (event) => {
+      if (!dragging) return;
+      const trailX = event.offsetX;
+      const trailY = event.offsetY;
+      if (trailPrev) paintTrail(trailPrev.x, trailPrev.y, trailX, trailY);
+      trailPrev = { x: trailX, y: trailY };
+      const now = performance.now();
+      const dx = event.clientX - lastX;
+      lastX = event.clientX;
+      const dt = Math.max(8, now - lastMoveAt) / 1000;
+      lastMoveAt = now;
+      const delta = -dx * 0.0085;
+      rotation += delta;
+      velocity = delta / dt;
+      if (!rafId) draw();
+    });
+
+    function endDrag(event: PointerEvent) {
+      if (!dragging) return;
+      dragging = false;
+      trailPrev = null;
+      if (performance.now() - lastMoveAt > 120) velocity = 0;
+      velocity = clamp(velocity, -8, 8);
+      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    }
+
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          inView = entries.some((entry) => entry.isIntersecting);
+          syncLoop();
+        },
+        { rootMargin: '80px' }
+      );
+      observer.observe(canvas);
+    }
+
+    document.addEventListener('visibilitychange', syncLoop);
+
+    new ResizeObserver(resize).observe(canvas);
+    resize();
+    syncLoop();
+  })();
+</script>

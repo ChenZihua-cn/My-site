@@ -1,0 +1,20 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import Navbar from '../../../components/layout/Navbar.astro';
+import Footer from '../../../components/layout/Footer.astro';
+import ChristmasTree from '../../../components/christmas/ChristmasTree.astro';
+import { SITE } from '../../../consts';
+import translations from '../../../i18n/en.json';
+
+const t = translations;
+---
+
+<Layout title={`${t.christmasGift.title} - ${SITE.name}`} description={t.christmasGift.description} lang="en">
+  <Navbar lang="en" />
+
+  <main>
+    <ChristmasTree lang="en" />
+  </main>
+
+  <Footer lang="en" />
+</Layout>
